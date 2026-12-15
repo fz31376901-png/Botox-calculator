@@ -636,7 +636,11 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 
   window.addEventListener("resize", () => { if (!picker.hidden) cerrar(); });
   dibujar();
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
+    let recargada = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (!recargada) { recargada = true; location.reload(); } });
+  }
 })();
 </script>
 
