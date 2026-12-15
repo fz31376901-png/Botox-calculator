@@ -132,7 +132,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .visor { position: relative; width: min(100%, calc((100vh - 190px) * 720 / 1100)); aspect-ratio: 720 / 1100; background: #111; border-radius: 10px; overflow: hidden; }
 .visor video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .visor svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.visor svg .g { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 2.4; stroke-dasharray: 8 7; }
+.visor svg .g { fill: none; stroke: rgb(255 255 255 / 0.35); stroke-width: 2; stroke-dasharray: 8 7; }
 .visor svg circle { fill: rgb(255 255 255 / 0.75); stroke: rgb(0 0 0 / 0.5); stroke-width: 1.5; }
 .visor svg circle.on { fill: #ff3b45; }
 .cam-txt { color: #d8dee3; margin: 0; font-size: 0.9rem; text-align: center; }
@@ -222,7 +222,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <video id="video" playsinline autoplay muted></video>
     <svg id="guia" viewBox="0 0 720 1100" aria-hidden="true"></svg>
   </div>
-  <p class="cam-txt">De frente y bien iluminado: cara, cuello y escote dentro del recuadro. Los puntos se ubican solos sobre la foto.</p>
+  <p class="cam-txt">De frente y con buena luz. No hace falta encuadrar exacto: los puntos se acomodan solos a la foto. Toque la imagen para enfocar.</p>
   <div class="cam-acc">
     <button type="button" id="cancelar-cam">Cancelar</button>
     <button type="button" id="disparar" class="disparo" aria-label="Sacar foto"></button>
@@ -445,12 +445,21 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       if (flujo) flujo.getTracks().forEach(t => t.stop());
       flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frente ? "user" : "environment", width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
       video.srcObject = flujo; dibujarGuia(); $("camara").hidden = false;
+      enfocar();
       await video.play().catch(() => {});
     } catch (e) {
       pararCamara();
       alertaFoto("No se pudo abrir la cámara (" + (e && e.name ? e.name : "error") + "). Revise el permiso de cámara del navegador, o use «Subir foto».");
     }
   }
+  function enfocar() {                          // enfoque automático continuo, si el celular lo permite
+    try {
+      const t = flujo && flujo.getVideoTracks()[0], c = t && t.getCapabilities ? t.getCapabilities() : {};
+      if (c.focusMode && c.focusMode.includes("continuous")) t.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+      else if (c.focusMode && c.focusMode.includes("single-shot")) t.applyConstraints({ advanced: [{ focusMode: "single-shot" }] }).catch(() => {});
+    } catch (e) {}
+  }
+  $("visor").addEventListener("click", enfocar);
   $("tomar").addEventListener("click", abrirCamara);
   $("girar").addEventListener("click", () => { frente = !frente; abrirCamara(); });
   $("cancelar-cam").addEventListener("click", pararCamara);
