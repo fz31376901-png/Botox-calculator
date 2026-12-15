@@ -1,5 +1,5 @@
 // Guarda la app para que funcione sin internet. Las fotos NUNCA pasan por acá: quedan solo en la memoria de la página.
-const CACHE = "mapa-botox-v2";
+const CACHE = "mapa-botox-v3";
 const ARCHIVOS = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

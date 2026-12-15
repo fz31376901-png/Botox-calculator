@@ -163,6 +163,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <label class="boton" for="foto-in">Subir foto
       <input id="foto-in" type="file" accept="image/*">
     </label>
+    <button id="auto" type="button" hidden>Volver a ubicar puntos</button>
     <button id="ajustar" type="button" aria-pressed="false" hidden>Ajustar foto</button>
     <button id="quitar-foto" type="button" hidden>Quitar foto</button>
     <button id="editar" type="button" aria-pressed="false">Mover puntos</button>
@@ -171,8 +172,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   </div>
   <div class="zoom" id="caja-ajustar" hidden>
     <label for="zoom">Tamaño</label>
-    <input id="zoom" type="range" min="1" max="3" step="0.02" value="1">
-    <span>Arrastre la foto hasta que la cara quede sobre los puntos.</span>
+    <input id="zoom" type="range" min="0.5" max="4" step="0.02" value="1">
+    <span>Arrastre la foto con un dedo; agrande o achique con dos dedos.</span>
   </div>
   <p class="nota" id="nota-editar" hidden>Modo mover: arrastre los puntos para ajustarlos al rostro del paciente. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
 
@@ -218,7 +219,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <video id="video" playsinline autoplay muted></video>
     <svg id="guia" viewBox="0 0 720 820" aria-hidden="true"></svg>
   </div>
-  <p class="cam-txt">Alinee la cara del paciente con los puntos y saque la foto.</p>
+  <p class="cam-txt">Cara de frente, bien iluminada y dentro del óvalo. Los puntos se ubican solos sobre la foto.</p>
   <div class="cam-acc">
     <button type="button" id="cancelar-cam">Cancelar</button>
     <button type="button" id="disparar" class="disparo" aria-label="Sacar foto"></button>
@@ -393,8 +394,9 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   function mostrarFoto(src) {
     img.onload = () => {
       img.hidden = false; $("esquema").style.display = "none";
-      $("quitar-foto").hidden = false; $("ajustar").hidden = false;
+      $("quitar-foto").hidden = false; $("auto").hidden = false;
       ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
+      autoUbicar();
     };
     img.onerror = () => { alertaFoto("No se pudo mostrar esa imagen. Pruebe con otra foto (JPG o PNG)."); };
     img.src = src;
@@ -427,7 +429,6 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     o.setAttribute("class", "g");
     o.setAttribute("d", document.querySelector("#esquema path").getAttribute("d"));
     guia.append(o);
-    for (const p of pts) { const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", p.v ? 9 : 6); if (p.v) c.setAttribute("class", "on"); guia.append(c); }
   }
   function pararCamara() { if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; } video.srcObject = null; $("camara").hidden = true; }
   async function abrirCamara() {
@@ -466,25 +467,103 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   }
   $("ajustar").addEventListener("click", () => modoAjustar(!ajustando));
   $("zoom").addEventListener("input", ev => { ajuste.s = +ev.target.value; aplicarAjuste(); });
+  const dedos = new Map(); let pinza = null;
+  const unDedo = () => { const [a] = [...dedos.values()]; mov = { x0: a.x, y0: a.y, ax: ajuste.x, ay: ajuste.y }; };
   lienzo.addEventListener("pointerdown", ev => {
     if (!ajustando) return;
-    mov = { x0: ev.clientX, y0: ev.clientY, ax: ajuste.x, ay: ajuste.y };
-    lienzo.setPointerCapture(ev.pointerId); ev.preventDefault();
+    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    try { lienzo.setPointerCapture(ev.pointerId); } catch (e) {}
+    ev.preventDefault();
+    if (dedos.size === 1) { unDedo(); pinza = null; }
+    else if (dedos.size === 2) { const [a, b] = [...dedos.values()]; pinza = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: ajuste.s }; mov = null; }
   });
   lienzo.addEventListener("pointermove", ev => {
+    if (!dedos.has(ev.pointerId)) return;
+    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinza && dedos.size >= 2) {
+      const [a, b] = [...dedos.values()];
+      ajuste.s = Math.max(0.5, Math.min(4, pinza.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pinza.d0));
+      $("zoom").value = ajuste.s; aplicarAjuste(); return;
+    }
     if (!mov) return;
     const r = lienzo.getBoundingClientRect();
     ajuste.x = mov.ax + (ev.clientX - mov.x0) / r.width * 100;
     ajuste.y = mov.ay + (ev.clientY - mov.y0) / r.height * 100;
     aplicarAjuste();
   });
-  lienzo.addEventListener("pointerup", () => { mov = null; });
-  lienzo.addEventListener("pointercancel", () => { mov = null; });
+  const soltar = ev => {
+    dedos.delete(ev.pointerId);
+    if (dedos.size < 2) pinza = null;
+    if (dedos.size === 0) mov = null; else if (dedos.size === 1) unDedo();
+  };
+  lienzo.addEventListener("pointerup", soltar);
+  lienzo.addEventListener("pointercancel", soltar);
+  // Ubicar los puntos solos: detecta 478 puntos de la cara (MediaPipe, en el propio celular; la foto no sale del equipo)
+  // y deforma el mapa de referencia con "mínimos cuadrados móviles" sobre 18 puntos de control (cejas, ojos, nariz, boca, mentón, contorno).
+  const CTRL = [[10,360,52],[70,180,246],[107,320,226],[336,400,226],[300,540,246],[33,190,312],[133,292,312],[362,428,312],[263,530,312],
+                [168,360,262],[1,360,430],[61,282,552],[291,438,552],[152,360,735],[234,124,330],[454,596,330],[172,190,640],[397,530,640]];
+  const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+  let detector = null;
+  function aviso(t, error) {
+    let n = $("aviso-foto");
+    if (!n) { n = document.createElement("p"); n.id = "aviso-foto"; document.querySelector(".herramientas").after(n); }
+    n.className = "nota" + (error ? " peligro" : ""); n.textContent = t;
+  }
+  async function cargarDetector() {
+    if (detector) return detector;
+    const m = await import(MP + "/vision_bundle.mjs");
+    const fs = await m.FilesetResolver.forVisionTasks(MP + "/wasm");
+    detector = await m.FaceLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
+      runningMode: "IMAGE", numFaces: 1
+    });
+    return detector;
+  }
+  function mls(v, P, Q) {
+    let sw = 0, px = 0, py = 0, qx = 0, qy = 0;
+    const w = P.map(p => 1 / ((p[0] - v[0]) ** 2 + (p[1] - v[1]) ** 2 + 1));
+    for (let i = 0; i < P.length; i++) { sw += w[i]; px += w[i] * P[i][0]; py += w[i] * P[i][1]; qx += w[i] * Q[i][0]; qy += w[i] * Q[i][1]; }
+    px /= sw; py /= sw; qx /= sw; qy /= sw;
+    let a11 = 0, a12 = 0, a22 = 0, b11 = 0, b12 = 0, b21 = 0, b22 = 0;
+    for (let i = 0; i < P.length; i++) {
+      const hx = P[i][0] - px, hy = P[i][1] - py, gx = Q[i][0] - qx, gy = Q[i][1] - qy, k = w[i];
+      a11 += k * hx * hx; a12 += k * hx * hy; a22 += k * hy * hy; b11 += k * hx * gx; b12 += k * hx * gy; b21 += k * hy * gx; b22 += k * hy * gy;
+    }
+    const det = a11 * a22 - a12 * a12 || 1e-9, i11 = a22 / det, i12 = -a12 / det, i22 = a11 / det;
+    const m11 = i11 * b11 + i12 * b21, m12 = i11 * b12 + i12 * b22, m21 = i12 * b11 + i22 * b21, m22 = i12 * b12 + i22 * b22;
+    const dx = v[0] - px, dy = v[1] - py;
+    return [dx * m11 + dy * m21 + qx, dx * m12 + dy * m22 + qy];
+  }
+  async function autoUbicar() {
+    if (img.hidden || !img.naturalWidth) return;
+    aviso("Buscando la cara en la foto…", false);
+    try {
+      const d = await cargarDetector();
+      const r = d.detect(img);
+      const L = r && r.faceLandmarks && r.faceLandmarks[0];
+      if (!L) { aviso("No encontré una cara en la foto. Saque otra con la cara de frente y bien iluminada, o acomode los puntos con «Mover puntos».", true); return; }
+      if (ajustando) modoAjustar(false);
+      ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
+      const w = img.naturalWidth, h = img.naturalHeight, k = Math.max(W / w, H / h), ox = (W - w * k) / 2, oy = (H - h * k) / 2;
+      const P = CTRL.map(c => [c[1], c[2]]), Q = CTRL.map(c => [ox + L[c[0]].x * w * k, oy + L[c[0]].y * h * k]);
+      for (const p of pts) {
+        if (p.id > BASE.length) continue;
+        const b = BASE[p.id - 1], q = mls([b[0], b[1]], P, Q);
+        p.x = Math.round(Math.max(8, Math.min(W - 8, q[0]))); p.y = Math.round(Math.max(8, Math.min(H - 8, q[1])));
+      }
+      guardar(); dibujar();
+      aviso("Listo: los puntos se adaptaron a la cara de la foto. Si alguno quedó corrido, arrástrelo con «Mover puntos».", false);
+    } catch (e) {
+      aviso("No pude ubicar los puntos solos (la primera vez necesita internet). Acomódelos con «Mover puntos».", true);
+    }
+  }
+  $("auto").addEventListener("click", autoUbicar);
+
   function quitarFoto() {
     if (ajustando) modoAjustar(false);
     if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
     img.removeAttribute("src"); img.hidden = true;
-    $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true;
+    $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true; $("auto").hidden = true;
   }
   $("quitar-foto").addEventListener("click", quitarFoto);
 
