@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d5c86">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mapa Botox">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Mapa de unidades Botox</title>
+<style>
+:root { padding-top: env(safe-area-inset-top, 0px); }
+body { margin: 0; }
+/* Layout: herramienta de consultorio — el mapa del rostro arriba, el detalle por zona debajo y el total siempre visible en una barra fija abajo */
+:root {
+  --bg: #eef2f5;
+  --panel: #ffffff;
+  --ink: #14202a;
+  --muted: #5a6977;
+  --line: #a9b8c4;
+  --accent: #1d5c86;
+  --red: #d3232c;
+  --dot0: #0b0b0b;
+  --ring: #ffffff;
+  --border: #d5dee5;
+  --font-ui: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e141a; --panel: #161f28; --ink: #e5ecf1; --muted: #93a2b0; --line: #4a5c6c;
+    --accent: #72b4e2; --red: #ff4a54; --dot0: #000000; --ring: #e9eef2; --border: #26323d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e141a; --panel: #161f28; --ink: #e5ecf1; --muted: #93a2b0; --line: #4a5c6c;
+  --accent: #72b4e2; --red: #ff4a54; --dot0: #000000; --ring: #e9eef2; --border: #26323d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px calc(110px + env(safe-area-inset-bottom, 0px));
+}
+.wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+h1 { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+.hint { color: var(--muted); font-size: 0.9rem; margin: 0; }
+.leyenda { display: flex; gap: 14px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.l0, .l1 { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.l0 { background: var(--dot0); box-shadow: 0 0 0 2px var(--ring); }
+.l1 { background: var(--red); }
+
+.cuerpo { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .cuerpo { grid-template-columns: minmax(0, 560px) minmax(0, 1fr); align-items: start; } }
+
+.herramientas { display: flex; flex-wrap: wrap; gap: 8px; }
+button, .boton {
+  font: 600 0.9rem var(--font-ui); color: var(--ink); background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 9px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+button:hover, .boton:hover { border-color: var(--accent); }
+button:focus-visible, .boton:focus-within, .opc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.boton.prim { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+button.activo { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.boton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+.lienzo { position: relative; width: 100%; max-width: 560px; aspect-ratio: 720 / 820; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; touch-action: manipulation; }
+.lienzo svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lienzo .foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: center center; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.ajustando .lienzo { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; cursor: move; touch-action: none; }
+.ajustando .lienzo svg { pointer-events: none; opacity: 0.55; }
+.zoom { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: var(--muted); }
+.zoom input { flex: 1; max-width: 260px; accent-color: var(--accent); }
+.editando .lienzo { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.esquema path, .esquema circle { fill: none; stroke: var(--line); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.esquema .ceja { stroke-width: 7; }
+.esquema .iris { fill: var(--line); stroke: none; }
+.pt { cursor: pointer; }
+.pt .hit { fill: transparent; }
+.pt .d { fill: var(--dot0); stroke: var(--ring); stroke-width: 2.5; }
+.pt.on .d { fill: var(--red); stroke: var(--ring); stroke-width: 2.5; }
+.pt text { font: 700 15px var(--font-num); fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pt.sel .d { stroke: var(--accent); stroke-width: 4; }
+.editando .pt { cursor: grab; }
+
+.picker { position: absolute; z-index: 5; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.22); padding: 6px; display: flex; gap: 4px; align-items: center; }
+.picker .opc { font: 600 1rem var(--font-num); width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--ink); cursor: pointer; justify-content: center; padding: 0; }
+.picker .opc.elegido { background: var(--red); color: #fff; border-color: var(--red); }
+.picker .opc.cero.elegido { background: var(--dot0); border-color: var(--dot0); }
+.picker .borrar { font-size: 0.8rem; padding: 0 10px; height: 40px; color: var(--red); }
+.picker small { font-size: 0.72rem; color: var(--muted); padding: 0 4px 0 2px; white-space: nowrap; }
+
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.panel h2 { margin: 0; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.zonas { display: grid; gap: 2px; }
+.zona { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.zona:last-child { border-bottom: 0; }
+.zona .n { font-variant-numeric: tabular-nums; font-family: var(--font-num); color: var(--muted); font-size: 0.85rem; }
+.zona .u { font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 4.5ch; text-align: right; }
+.zona.cero { color: var(--muted); }
+.vacio { color: var(--muted); font-size: 0.9rem; margin: 0; }
+.nota { color: var(--muted); font-size: 0.82rem; margin: 0; }
+.confirmar { display: inline-flex; gap: 6px; align-items: center; font-size: 0.9rem; }
+.confirmar button { padding: 7px 10px; }
+.peligro { color: var(--red); }
+
+.total {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--panel); border-top: 1px solid var(--border);
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  box-shadow: 0 -4px 18px rgb(0 0 0 / 0.08);
+}
+.total .in { max-width: 980px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.total .num { font-family: var(--font-num); font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; color: var(--red); }
+.total .num.cero { color: var(--muted); }
+.total .etq { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.total .grupo { display: flex; align-items: baseline; gap: 10px; }
+.total .datos { display: flex; gap: 18px; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.total .datos b { color: var(--ink); font-family: var(--font-num); font-weight: 600; }
+.camara { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.camara[hidden] { display: none !important; }
+.visor { position: relative; width: min(100%, calc((100vh - 190px) * 720 / 820)); aspect-ratio: 720 / 820; background: #111; border-radius: 10px; overflow: hidden; }
+.visor video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.visor svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.visor svg .g { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 2.4; stroke-dasharray: 8 7; }
+.visor svg circle { fill: rgb(255 255 255 / 0.75); stroke: rgb(0 0 0 / 0.5); stroke-width: 1.5; }
+.visor svg circle.on { fill: #ff3b45; }
+.cam-txt { color: #d8dee3; margin: 0; font-size: 0.9rem; text-align: center; }
+.cam-acc { display: flex; align-items: center; justify-content: center; gap: 28px; }
+.cam-acc button { background: #1d262f; color: #fff; border-color: #34414d; }
+.cam-acc .disparo { width: 72px; height: 72px; border-radius: 50%; background: #fff; border: 5px solid #8a96a1; padding: 0; }
+@media (prefers-reduced-motion: no-preference) { .pt .d { transition: fill 0.15s ease; } }
+</style>
+</head>
+<body>
+
+
+<div class="wrap" id="app">
+  <header>
+    <div>
+      <h1>Mapa de unidades Botox</h1>
+      <p class="hint">Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
+    </div>
+    <div class="leyenda" aria-hidden="true">
+      <span><i class="l0"></i>sin aplicar</span>
+      <span><i class="l1"></i>con unidades</span>
+    </div>
+  </header>
+
+  <div class="herramientas">
+    <button class="boton prim" id="tomar" type="button">Tomar foto</button>
+    <input id="camara-in" type="file" accept="image/*" capture="environment" hidden>
+    <label class="boton" for="foto-in">Subir foto
+      <input id="foto-in" type="file" accept="image/*">
+    </label>
+    <button id="ajustar" type="button" aria-pressed="false" hidden>Ajustar foto</button>
+    <button id="quitar-foto" type="button" hidden>Quitar foto</button>
+    <button id="editar" type="button" aria-pressed="false">Mover puntos</button>
+    <button id="copiar" type="button">Copiar resumen</button>
+    <span id="nuevo-caja"><button id="nuevo" type="button">Nuevo paciente</button></span>
+  </div>
+  <div class="zoom" id="caja-ajustar" hidden>
+    <label for="zoom">Tamaño</label>
+    <input id="zoom" type="range" min="1" max="3" step="0.02" value="1">
+    <span>Arrastre la foto hasta que la cara quede sobre los puntos.</span>
+  </div>
+  <p class="nota" id="nota-editar" hidden>Modo mover: arrastre los puntos para ajustarlos al rostro del paciente. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
+
+  <div class="cuerpo">
+    <div class="lienzo" id="lienzo">
+      <img class="foto" id="foto" alt="Foto del paciente" hidden>
+      <svg id="mapa" viewBox="0 0 720 820" role="img" aria-label="Mapa del rostro con puntos de aplicación">
+        <g class="esquema" id="esquema">
+          <path d="M360 36 C470 36 560 80 585 170 C600 225 602 300 598 360 C594 450 580 540 552 610 C520 680 450 732 360 738 C270 732 200 680 168 610 C140 540 126 450 122 360 C118 300 120 225 135 170 C160 80 250 36 360 36 Z"/>
+          <path d="M124 300 C96 290 88 330 94 370 C100 410 112 432 128 430"/>
+          <path d="M596 300 C624 290 632 330 626 370 C620 410 608 432 592 430"/>
+          <path class="ceja" d="M178 248 C205 222 260 214 322 226"/>
+          <path class="ceja" d="M542 248 C515 222 460 214 398 226"/>
+          <path d="M190 312 C215 292 265 290 292 312 C265 328 215 330 190 312 Z"/>
+          <path d="M530 312 C505 292 455 290 428 312 C455 328 505 330 530 312 Z"/>
+          <circle class="iris" cx="241" cy="311" r="9"/>
+          <circle class="iris" cx="479" cy="311" r="9"/>
+          <path d="M332 262 C330 320 318 380 312 418"/>
+          <path d="M388 262 C390 320 402 380 408 418"/>
+          <path d="M300 428 C312 448 336 450 350 440 C356 446 364 446 370 440 C384 450 408 448 420 428"/>
+          <path d="M282 552 C305 540 330 526 348 530 C354 532 358 536 360 536 C362 536 366 532 372 530 C390 526 415 540 438 552"/>
+          <path d="M282 552 C320 558 400 558 438 552"/>
+          <path d="M282 552 C310 585 410 585 438 552"/>
+          <path d="M330 642 C345 650 375 650 390 642"/>
+          <path d="M250 690 C252 740 246 790 238 820"/>
+          <path d="M470 690 C468 740 474 790 482 820"/>
+        </g>
+        <g id="puntos"></g>
+      </svg>
+      <div class="picker" id="picker" hidden></div>
+    </div>
+
+    <section class="panel" aria-labelledby="t-zonas">
+      <h2 id="t-zonas">Unidades por zona</h2>
+      <div class="zonas" id="zonas"></div>
+      <p class="nota">La foto queda solo en este dispositivo: no se guarda ni se envía a ningún lado. Las posiciones y unidades se recuerdan en este navegador hasta tocar «Nuevo paciente».</p>
+    </section>
+  </div>
+</div>
+
+<div class="camara" id="camara" hidden>
+  <div class="visor" id="visor">
+    <video id="video" playsinline autoplay muted></video>
+    <svg id="guia" viewBox="0 0 720 820" aria-hidden="true"></svg>
+  </div>
+  <p class="cam-txt">Alinee la cara del paciente con los puntos y saque la foto.</p>
+  <div class="cam-acc">
+    <button type="button" id="cancelar-cam">Cancelar</button>
+    <button type="button" id="disparar" class="disparo" aria-label="Sacar foto"></button>
+    <button type="button" id="girar">Cambiar cámara</button>
+  </div>
+</div>
+
+<div class="total" role="status" aria-live="polite">
+  <div class="in">
+    <div class="grupo">
+      <span class="etq">Total</span>
+      <span class="num" id="total">0</span>
+      <span class="etq">U</span>
+    </div>
+    <div class="datos">
+      <span>Puntos con dosis: <b id="activos">0</b></span>
+      <span>Frasco 100 U: <b id="frasco">0 %</b></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const W = 720, H = 820, CLAVE = "mapa-botox-v1";
+  const ZONAS = {
+    frente: "Frente", entrecejo: "Entrecejo", ceja: "Cola de ceja", patas: "Patas de gallo",
+    ojo: "Debajo del ojo", nariz: "Nariz", labio: "Labio superior", comisura: "Comisuras",
+    menton: "Mentón", masetero: "Masetero", cuello: "Mandíbula y cuello"
+  };
+  const BASE = [
+    [296,88,"frente"],[358,84,"frente"],[416,80,"frente"],[268,128,"frente"],[318,124,"frente"],[388,122,"frente"],[437,126,"frente"],[220,108,"frente"],[494,106,"frente"],
+    [268,208,"entrecejo"],[304,226,"entrecejo"],[409,226,"entrecejo"],[446,205,"entrecejo"],[363,246,"entrecejo"],[363,268,"entrecejo"],
+    [213,212,"ceja"],[167,238,"ceja"],[515,213,"ceja"],[557,237,"ceja"],
+    [151,295,"patas"],[146,316,"patas"],[152,337,"patas"],[571,287,"patas"],[570,308,"patas"],[568,329,"patas"],
+    [196,350,"ojo"],[228,358,"ojo"],[265,357,"ojo"],[466,357,"ojo"],[509,357,"ojo"],[538,349,"ojo"],
+    [336,372,"nariz"],[396,372,"nariz"],
+    [279,518,"labio"],[297,516,"labio"],[283,535,"labio"],[433,519,"labio"],[450,532,"labio"],[446,546,"labio"],
+    [243,590,"comisura"],[482,592,"comisura"],
+    [348,716,"menton"],[386,716,"menton"],
+    [167,540,"masetero"],[183,546,"masetero"],[172,566,"masetero"],[547,537,"masetero"],[560,531,"masetero"],[551,552,"masetero"],
+    [238,650,"cuello"],[232,692,"cuello"],[255,716,"cuello"],[279,742,"cuello"],[484,650,"cuello"],[500,686,"cuello"],[478,714,"cuello"],[456,740,"cuello"],
+    [270,778,"cuello"],[276,806,"cuello"],[450,778,"cuello"],[444,806,"cuello"]
+  ];
+  const base = () => BASE.map((p, i) => ({ id: i + 1, x: p[0], y: p[1], z: p[2], v: 0 }));
+
+  let pts = base(), sigId = BASE.length + 1, editando = false, abierto = null;
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE) || "null");
+    if (g && Array.isArray(g.pts) && g.pts.length) { pts = g.pts; sigId = Math.max(...pts.map(p => p.id)) + 1; }
+  } catch (e) {}
+  const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify({ pts })); } catch (e) {} };
+
+  const $ = id => document.getElementById(id);
+  const svg = $("mapa"), capa = $("puntos"), picker = $("picker"), lienzo = $("lienzo");
+  const NS = "http://www.w3.org/2000/svg";
+
+  function dibujar() {
+    capa.textContent = "";
+    for (const p of pts) {
+      const g = document.createElementNS(NS, "g");
+      g.setAttribute("class", "pt" + (p.v > 0 ? " on" : "") + (abierto === p.id ? " sel" : ""));
+      g.setAttribute("transform", `translate(${p.x} ${p.y})`);
+      g.dataset.id = p.id;
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", `${ZONAS[p.z] || "Punto"}: ${p.v} unidades`);
+      const hit = document.createElementNS(NS, "circle"); hit.setAttribute("class", "hit"); hit.setAttribute("r", "22");
+      const d = document.createElementNS(NS, "circle"); d.setAttribute("class", "d"); d.setAttribute("r", p.v > 0 ? "13" : "8");
+      g.append(hit, d);
+      if (p.v > 0) { const t = document.createElementNS(NS, "text"); t.textContent = p.v; g.append(t); }
+      capa.append(g);
+    }
+    resumen();
+  }
+
+  function resumen() {
+    const total = pts.reduce((s, p) => s + p.v, 0), act = pts.filter(p => p.v > 0).length;
+    $("total").textContent = total; $("total").classList.toggle("cero", total === 0);
+    $("activos").textContent = act;
+    $("frasco").textContent = Math.round(total) + " %";
+    const cont = $("zonas"); cont.textContent = "";
+    const porZona = {};
+    for (const p of pts) { const z = porZona[p.z] || (porZona[p.z] = { u: 0, n: 0 }); z.u += p.v; if (p.v > 0) z.n++; }
+    const orden = Object.keys(ZONAS).filter(z => porZona[z]);
+    if (total === 0) { const v = document.createElement("p"); v.className = "vacio"; v.textContent = "Todavía no hay puntos con unidades. Toque un punto del mapa para empezar."; cont.append(v); }
+    for (const z of orden) {
+      const f = document.createElement("div"); f.className = "zona" + (porZona[z].u ? "" : " cero");
+      f.innerHTML = `<span></span><span class="n"></span><span class="u"></span>`;
+      f.children[0].textContent = ZONAS[z];
+      f.children[1].textContent = porZona[z].n ? porZona[z].n + " pto" + (porZona[z].n > 1 ? "s" : "") : "";
+      f.children[2].textContent = porZona[z].u + " U";
+      cont.append(f);
+    }
+  }
+
+  function cerrar() { abierto = null; picker.hidden = true; dibujar(); }
+
+  function abrir(p) {
+    abierto = p.id; picker.textContent = "";
+    const lbl = document.createElement("small"); lbl.textContent = ZONAS[p.z] || "Punto"; picker.append(lbl);
+    if (editando) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "borrar"; b.textContent = "Eliminar punto";
+      b.onclick = ev => { ev.stopPropagation(); pts = pts.filter(q => q.id !== p.id); guardar(); cerrar(); };
+      picker.append(b);
+    } else {
+      for (let u = 0; u <= 4; u++) {
+        const b = document.createElement("button"); b.type = "button";
+        b.className = "opc" + (u === 0 ? " cero" : "") + (p.v === u ? " elegido" : ""); b.textContent = u;
+        b.setAttribute("aria-label", u + " unidades");
+        b.onclick = ev => { ev.stopPropagation(); p.v = u; guardar(); cerrar(); };
+        picker.append(b);
+      }
+    }
+    picker.hidden = false;
+    const r = lienzo.getBoundingClientRect(), px = p.x / W * r.width, py = p.y / H * r.height;
+    const pw = picker.offsetWidth, ph = picker.offsetHeight;
+    let left = px - pw / 2, top = py - ph - 22;
+    if (top < 6) top = py + 22;
+    left = Math.max(6, Math.min(r.width - pw - 6, left));
+    picker.style.left = left + "px"; picker.style.top = top + "px";
+    dibujar();
+    const f = picker.querySelector(".elegido, button"); if (f) f.focus({ preventScroll: true });
+  }
+
+  function aSvg(ev) {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const m = svg.getScreenCTM(); if (!m) return { x: 0, y: 0 };
+    const q = pt.matrixTransform(m.inverse());
+    return { x: Math.max(8, Math.min(W - 8, q.x)), y: Math.max(8, Math.min(H - 8, q.y)) };
+  }
+
+  let arrastre = null;
+  svg.addEventListener("pointerdown", ev => {
+    const g = ev.target.closest(".pt");
+    if (!g) return;
+    const p = pts.find(q => q.id === +g.dataset.id); if (!p) return;
+    arrastre = { p, x0: ev.clientX, y0: ev.clientY, movio: false };
+    if (editando) { svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!arrastre || !editando) return;
+    if (Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0) > 4) arrastre.movio = true;
+    if (arrastre.movio) { const q = aSvg(ev); arrastre.p.x = Math.round(q.x); arrastre.p.y = Math.round(q.y); picker.hidden = true; abierto = null; dibujar(); }
+  });
+  svg.addEventListener("pointerup", ev => {
+    if (arrastre) {
+      const a = arrastre; arrastre = null;
+      if (a.movio) { guardar(); return; }
+      ev.stopPropagation(); abrir(a.p); return;
+    }
+    if (editando && !ev.target.closest(".pt")) {
+      const q = aSvg(ev);
+      let cerca = pts[0], dmin = Infinity;
+      for (const p of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < dmin) { dmin = d; cerca = p; } }
+      pts.push({ id: sigId++, x: Math.round(q.x), y: Math.round(q.y), z: cerca ? cerca.z : "frente", v: 0 });
+      guardar(); dibujar(); return;
+    }
+    if (!picker.hidden) cerrar();
+  });
+  svg.addEventListener("keydown", ev => {
+    const g = ev.target.closest && ev.target.closest(".pt");
+    if (g && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); const p = pts.find(q => q.id === +g.dataset.id); if (p) abrir(p); }
+  });
+  document.addEventListener("pointerdown", ev => { if (!picker.hidden && !picker.contains(ev.target) && !lienzo.contains(ev.target)) cerrar(); });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !picker.hidden) cerrar(); });
+
+  // Foto del paciente: solo en memoria (no se guarda ni se envía). Se muestra como <img> debajo del mapa de puntos.
+  const img = $("foto");
+  const ajuste = { x: 0, y: 0, s: 1 };
+  let urlFoto = null, ajustando = false, mov = null;
+  function aplicarAjuste() { img.style.transform = `translate(${ajuste.x}%, ${ajuste.y}%) scale(${ajuste.s})`; }
+  function mostrarFoto(src) {
+    img.onload = () => {
+      img.hidden = false; $("esquema").style.display = "none";
+      $("quitar-foto").hidden = false; $("ajustar").hidden = false;
+      ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
+    };
+    img.onerror = () => { alertaFoto("No se pudo mostrar esa imagen. Pruebe con otra foto (JPG o PNG)."); };
+    img.src = src;
+  }
+  function alertaFoto(t) {
+    let n = $("aviso-foto");
+    if (!n) { n = document.createElement("p"); n.id = "aviso-foto"; n.className = "nota peligro"; document.querySelector(".herramientas").after(n); }
+    n.textContent = t;
+  }
+  function cargarArchivo(ev) {
+    const f = ev.target.files && ev.target.files[0]; if (!f) return;
+    const n = $("aviso-foto"); if (n) n.remove();
+    try {
+      const lector = new FileReader();
+      lector.onload = () => mostrarFoto(lector.result);
+      lector.onerror = () => { if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = URL.createObjectURL(f); mostrarFoto(urlFoto); };
+      lector.readAsDataURL(f);
+    } catch (e) { urlFoto = URL.createObjectURL(f); mostrarFoto(urlFoto); }
+    ev.target.value = "";
+  }
+  $("foto-in").addEventListener("change", cargarArchivo);
+  $("camara-in").addEventListener("change", cargarArchivo);
+
+  // Cámara en vivo: la imagen NO se espeja (izquierda y derecha del paciente quedan como son)
+  let flujo = null, frente = false;
+  const video = $("video"), guia = $("guia");
+  function dibujarGuia() {
+    guia.textContent = "";
+    const o = document.createElementNS(NS, "path");
+    o.setAttribute("class", "g");
+    o.setAttribute("d", document.querySelector("#esquema path").getAttribute("d"));
+    guia.append(o);
+    for (const p of pts) { const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", p.v ? 9 : 6); if (p.v) c.setAttribute("class", "on"); guia.append(c); }
+  }
+  function pararCamara() { if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; } video.srcObject = null; $("camara").hidden = true; }
+  async function abrirCamara() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("camara-in").click(); return; }
+    try {
+      if (flujo) flujo.getTracks().forEach(t => t.stop());
+      flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: frente ? "user" : "environment", width: { ideal: 1920 }, height: { ideal: 1920 } }, audio: false });
+      video.srcObject = flujo; dibujarGuia(); $("camara").hidden = false;
+      await video.play().catch(() => {});
+    } catch (e) {
+      pararCamara();
+      alertaFoto("No se pudo abrir la cámara (" + (e && e.name ? e.name : "error") + "). Revise el permiso de cámara del navegador, o use «Subir foto».");
+    }
+  }
+  $("tomar").addEventListener("click", abrirCamara);
+  $("girar").addEventListener("click", () => { frente = !frente; abrirCamara(); });
+  $("cancelar-cam").addEventListener("click", pararCamara);
+  $("disparar").addEventListener("click", () => {
+    const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return;
+    const a = 720 / 820; let sx = 0, sy = 0, sw = vw, sh = vh;
+    if (vw / vh > a) { sw = vh * a; sx = (vw - sw) / 2; } else { sh = vw / a; sy = (vh - sh) / 2; }
+    const ow = Math.min(1440, Math.round(sw)), oh = Math.round(ow / a);
+    const cv = document.createElement("canvas"); cv.width = ow; cv.height = oh;
+    cv.getContext("2d").drawImage(video, sx, sy, sw, sh, 0, 0, ow, oh);
+    const n = $("aviso-foto"); if (n) n.remove();
+    mostrarFoto(cv.toDataURL("image/jpeg", 0.9));
+    pararCamara();
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pararCamara(); });
+  function modoAjustar(si) {
+    ajustando = si; if (si && editando) $("editar").click();
+    cerrar();
+    $("ajustar").classList.toggle("activo", si); $("ajustar").setAttribute("aria-pressed", si);
+    $("ajustar").textContent = si ? "Listo, foto ajustada" : "Ajustar foto";
+    $("app").classList.toggle("ajustando", si); $("caja-ajustar").hidden = !si;
+  }
+  $("ajustar").addEventListener("click", () => modoAjustar(!ajustando));
+  $("zoom").addEventListener("input", ev => { ajuste.s = +ev.target.value; aplicarAjuste(); });
+  lienzo.addEventListener("pointerdown", ev => {
+    if (!ajustando) return;
+    mov = { x0: ev.clientX, y0: ev.clientY, ax: ajuste.x, ay: ajuste.y };
+    lienzo.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  lienzo.addEventListener("pointermove", ev => {
+    if (!mov) return;
+    const r = lienzo.getBoundingClientRect();
+    ajuste.x = mov.ax + (ev.clientX - mov.x0) / r.width * 100;
+    ajuste.y = mov.ay + (ev.clientY - mov.y0) / r.height * 100;
+    aplicarAjuste();
+  });
+  lienzo.addEventListener("pointerup", () => { mov = null; });
+  lienzo.addEventListener("pointercancel", () => { mov = null; });
+  function quitarFoto() {
+    if (ajustando) modoAjustar(false);
+    if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
+    img.removeAttribute("src"); img.hidden = true;
+    $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true;
+  }
+  $("quitar-foto").addEventListener("click", quitarFoto);
+
+  $("editar").addEventListener("click", () => {
+    editando = !editando; if (editando && ajustando) modoAjustar(false); cerrar();
+    $("editar").classList.toggle("activo", editando); $("editar").setAttribute("aria-pressed", editando);
+    $("editar").textContent = editando ? "Listo, volver a dosis" : "Mover puntos";
+    $("app").classList.toggle("editando", editando); $("nota-editar").hidden = !editando;
+  });
+
+  function confirmar(cajaId, texto, alSi) {
+    const caja = $(cajaId), antes = caja.innerHTML;
+    caja.innerHTML = `<span class="confirmar"><span class="peligro"></span><button type="button" data-r="si">Sí</button><button type="button" data-r="no">No</button></span>`;
+    caja.querySelector(".peligro").textContent = texto;
+    const volver = () => { caja.innerHTML = antes; enlazar(); };
+    caja.querySelector('[data-r="si"]').onclick = () => { alSi(); volver(); };
+    caja.querySelector('[data-r="no"]').onclick = volver;
+    caja.querySelector('[data-r="no"]').focus();
+  }
+  function enlazar() {
+    const n = $("nuevo"); if (n) n.onclick = () => confirmar("nuevo-caja", "¿Borrar unidades y foto?", () => { pts.forEach(p => p.v = 0); quitarFoto(); guardar(); cerrar(); });
+    const r = $("restaurar"); if (r) r.onclick = () => confirmar("restaurar-caja", "¿Volver a los puntos originales?", () => { pts = base(); sigId = BASE.length + 1; guardar(); cerrar(); });
+  }
+  enlazar();
+
+  $("copiar").addEventListener("click", ev => {
+    const total = pts.reduce((s, p) => s + p.v, 0), porZona = {};
+    for (const p of pts) if (p.v) porZona[p.z] = (porZona[p.z] || 0) + p.v;
+    const fecha = new Date().toLocaleDateString("es-AR");
+    const lineas = [`Aplicación de toxina botulínica — ${fecha}`, `Total: ${total} U (${pts.filter(p => p.v).length} puntos)`]
+      .concat(Object.keys(ZONAS).filter(z => porZona[z]).map(z => `${ZONAS[z]}: ${porZona[z]} U`));
+    const texto = lineas.join("\n"), btn = ev.currentTarget;
+    const ok = () => { btn.textContent = "Copiado"; setTimeout(() => btn.textContent = "Copiar resumen", 1600); };
+    try {
+      navigator.clipboard.writeText(texto).then(ok, () => mostrar(texto));
+    } catch (e) { mostrar(texto); }
+  });
+  function mostrar(texto) {
+    let ta = $("texto-resumen");
+    if (!ta) { ta = document.createElement("textarea"); ta.id = "texto-resumen"; ta.rows = 6; ta.style.width = "100%"; ta.setAttribute("aria-label", "Resumen para copiar"); document.querySelector(".panel").append(ta); }
+    ta.value = texto; ta.focus(); ta.select();
+  }
+
+  window.addEventListener("resize", () => { if (!picker.hidden) cerrar(); });
+  dibujar();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+
+</body>
+</html>
