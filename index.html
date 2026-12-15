@@ -148,7 +148,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v6 · 15-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v7 · 15-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -246,7 +246,10 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 
 <script>
 (function () {
-  const W = 720, H = 1100, CLAVE = "mapa-botox-v2";
+  const W = 720, H = 1100, CLAVE = "mapa-botox-v3";
+  // [15-12] posiciones: p.x/p.y = mapa dibujado (se guarda); p.fx/p.fy = adaptadas a la foto del paciente (solo en memoria)
+  const conFoto = () => { const f = document.getElementById("foto"); return !!(f && !f.hidden); };
+  const PX = p => (conFoto() && p.fx != null ? p.fx : p.x), PY = p => (conFoto() && p.fy != null ? p.fy : p.y);
   const ZONAS = {
     frente: "Frente", entrecejo: "Entrecejo", ceja: "Cola de ceja", patas: "Patas de gallo",
     ojo: "Debajo del ojo", nariz: "Nariz", labio: "Labio superior", comisura: "Comisuras",
@@ -278,7 +281,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     const g = JSON.parse(localStorage.getItem(CLAVE) || "null");
     if (g && Array.isArray(g.pts) && g.pts.length) { pts = g.pts; sigId = Math.max(...pts.map(p => p.id)) + 1; }
   } catch (e) {}
-  const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify({ pts })); } catch (e) {} };
+  const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify({ pts: pts.map(({ fx, fy, ...r }) => r) })); } catch (e) {} };
 
   const $ = id => document.getElementById(id);
   const svg = $("mapa"), capa = $("puntos"), picker = $("picker"), lienzo = $("lienzo");
@@ -289,7 +292,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     for (const p of pts) {
       const g = document.createElementNS(NS, "g");
       g.setAttribute("class", "pt" + (p.v > 0 ? " on" : "") + (abierto === p.id ? " sel" : ""));
-      g.setAttribute("transform", `translate(${p.x} ${p.y})`);
+      g.setAttribute("transform", `translate(${PX(p)} ${PY(p)})`);
       g.dataset.id = p.id;
       g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
@@ -342,7 +345,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       }
     }
     picker.hidden = false;
-    const r = lienzo.getBoundingClientRect(), px = p.x / W * r.width, py = p.y / H * r.height;
+    const r = lienzo.getBoundingClientRect(), px = PX(p) / W * r.width, py = PY(p) / H * r.height;
     const pw = picker.offsetWidth, ph = picker.offsetHeight;
     let left = px - pw / 2, top = py - ph - 22;
     if (top < 6) top = py + 22;
@@ -370,7 +373,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   svg.addEventListener("pointermove", ev => {
     if (!arrastre || !editando) return;
     if (Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0) > 4) arrastre.movio = true;
-    if (arrastre.movio) { const q = aSvg(ev); arrastre.p.x = Math.round(q.x); arrastre.p.y = Math.round(q.y); picker.hidden = true; abierto = null; dibujar(); }
+    if (arrastre.movio) { const q = aSvg(ev); if (conFoto()) { arrastre.p.fx = Math.round(q.x); arrastre.p.fy = Math.round(q.y); } else { arrastre.p.x = Math.round(q.x); arrastre.p.y = Math.round(q.y); } picker.hidden = true; abierto = null; dibujar(); }
   });
   svg.addEventListener("pointerup", ev => {
     if (arrastre) {
@@ -381,8 +384,10 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (editando && !ev.target.closest(".pt")) {
       const q = aSvg(ev);
       let cerca = pts[0], dmin = Infinity;
-      for (const p of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < dmin) { dmin = d; cerca = p; } }
-      pts.push({ id: sigId++, x: Math.round(q.x), y: Math.round(q.y), z: cerca ? cerca.z : "frente", v: 0 });
+      for (const p of pts) { const d = Math.hypot(PX(p) - q.x, PY(p) - q.y); if (d < dmin) { dmin = d; cerca = p; } }
+      const nuevo = { id: sigId++, x: Math.round(q.x), y: Math.round(q.y), z: cerca ? cerca.z : "frente", v: 0 };
+      if (conFoto()) { nuevo.fx = nuevo.x; nuevo.fy = nuevo.y; }
+      pts.push(nuevo);
       guardar(); dibujar(); return;
     }
     if (!picker.hidden) cerrar();
@@ -587,7 +592,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       for (const p of pts) {
         if (p.id > BASE.length) continue;
         const b = BASE[p.id - 1], q = mls([b[0], b[1]], P, Q);
-        p.x = Math.round(Math.max(8, Math.min(W - 8, q[0]))); p.y = Math.round(Math.max(8, Math.min(H - 8, q[1])));
+        p.fx = Math.round(Math.max(8, Math.min(W - 8, q[0]))); p.fy = Math.round(Math.max(8, Math.min(H - 8, q[1])));
       }
       guardar(); dibujar();
       aviso("Listo: los puntos se adaptaron a la cara de la foto. Si alguno quedó corrido, arrástrelo con «Mover puntos».", false);
@@ -601,6 +606,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (ajustando) modoAjustar(false);
     if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
     img.removeAttribute("src"); img.hidden = true;
+    for (const p of pts) { delete p.fx; delete p.fy; }
+    dibujar();
     $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true; $("auto").hidden = true;
   }
   $("quitar-foto").addEventListener("click", quitarFoto);
