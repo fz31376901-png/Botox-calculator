@@ -148,7 +148,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v5 · 15-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v6 · 15-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -460,7 +460,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     } catch (e) {}
   }
   $("visor").addEventListener("click", enfocar);
-  $("tomar").addEventListener("click", abrirCamara);
+  // [15-12] el dueño: "difícil el enfoque" → se usa la cámara propia del celular (enfoque automático real); la cámara en vivo queda solo de respaldo
+  $("tomar").addEventListener("click", () => { try { $("camara-in").click(); } catch (e) { abrirCamara(); } });
   $("girar").addEventListener("click", () => { frente = !frente; abrirCamara(); });
   $("cancelar-cam").addEventListener("click", pararCamara);
   $("disparar").addEventListener("click", () => {
