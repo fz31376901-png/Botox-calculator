@@ -126,6 +126,35 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .total .grupo { display: flex; align-items: baseline; gap: 10px; }
 .total .datos { display: flex; gap: 18px; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
 .total .datos b { color: var(--ink); font-family: var(--font-num); font-weight: 600; }
+.ficha .campos { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.ficha label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.ficha input[type=text], .ficha input[type=date], #buscar { font: 500 1rem var(--font-ui); color: var(--ink); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+.ficha input:focus-visible, #buscar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.producto { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; display: flex; gap: 16px; align-items: center; }
+.producto legend { font-size: 0.85rem; color: var(--muted); font-weight: 600; padding: 0 4px; }
+.producto label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 1rem; }
+.ficha-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.estado-ficha { font-size: 0.8rem; color: var(--accent); font-weight: 700; }
+.fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.foto-ficha { border: 1px dashed var(--border); border-radius: 10px; padding: 8px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.foto-ficha .etq { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.foto-ficha img { width: 100%; aspect-ratio: 720 / 1100; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
+.foto-ficha .vacia { font-size: 0.82rem; color: var(--muted); }
+.mini-acc { display: flex; flex-wrap: wrap; gap: 6px; }
+.mini-acc .boton, .mini-acc button { padding: 6px 10px; font-size: 0.82rem; position: relative; }
+.mini-acc .boton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ficha-acc { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ficha-acc .ok { color: #1f8a4c; }
+.fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.fila:last-child { border-bottom: 0; }
+.fila .quien { font-weight: 700; overflow-wrap: anywhere; }
+.fila .det { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fila .acc { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.fila .acc button { padding: 7px 10px; font-size: 0.85rem; }
+.visor-foto { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.visor-foto[hidden] { display: none !important; }
+.visor-foto img { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 8px; }
 .camara { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(12px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
 .camara[hidden] { display: none !important; }
@@ -148,7 +177,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v7 · 15-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v8 · 15-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -156,6 +185,41 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       <span><i class="l1"></i>con unidades</span>
     </div>
   </header>
+
+  <section class="panel ficha" aria-labelledby="t-ficha">
+    <div class="ficha-cab"><h2 id="t-ficha">Paciente</h2><span class="estado-ficha" id="estado-ficha">Ficha nueva</span></div>
+    <div class="campos">
+      <label for="f-nombre">Nombre<input id="f-nombre" type="text" autocomplete="off" autocapitalize="words"></label>
+      <label for="f-apellido">Apellido<input id="f-apellido" type="text" autocomplete="off" autocapitalize="words"></label>
+      <label for="f-fecha">Fecha<input id="f-fecha" type="date"></label>
+      <fieldset class="producto"><legend>Producto</legend>
+        <label><input type="radio" name="f-producto" id="f-botox" value="Botox" checked> Botox</label>
+        <label><input type="radio" name="f-producto" id="f-xeomin" value="Xeomin"> Xeomin</label>
+      </fieldset>
+    </div>
+    <div class="fotos">
+      <div class="foto-ficha"><span class="etq">Foto pre</span><img id="mini-pre" alt="Foto pre del paciente" hidden><span class="vacia" id="vacia-pre">Es la foto del mapa: use «Tomar foto» o «Subir foto».</span></div>
+      <div class="foto-ficha"><span class="etq">Foto post</span><img id="mini-post" alt="Foto post del paciente" hidden><span class="vacia" id="vacia-post">Sin foto post.</span>
+        <div class="mini-acc">
+          <label class="boton" for="post-cam">Tomar<input id="post-cam" type="file" accept="image/*" capture="environment"></label>
+          <label class="boton" for="post-in">Subir<input id="post-in" type="file" accept="image/*"></label>
+          <button type="button" id="post-quitar" hidden>Quitar</button>
+        </div>
+      </div>
+    </div>
+    <div class="ficha-acc">
+      <button class="boton prim" id="guardar-ficha" type="button">Guardar ficha</button>
+      <button id="ver-fichas" type="button">Fichas guardadas</button>
+      <span id="msg-ficha" class="nota" role="status"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="lista-fichas" aria-labelledby="t-lista" hidden>
+    <div class="ficha-cab"><h2 id="t-lista">Fichas guardadas</h2><button type="button" id="cerrar-lista">Cerrar</button></div>
+    <input id="buscar" type="search" placeholder="Buscar por nombre o apellido" aria-label="Buscar ficha">
+    <div id="filas"></div>
+    <p class="nota">Las fichas se guardan solo en este celular. Si se desinstala la app o se borran los datos del navegador, se pierden.</p>
+  </section>
 
   <div class="herramientas">
     <button class="boton prim" id="tomar" type="button">Tomar foto</button>
@@ -229,6 +293,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <button type="button" id="girar">Cambiar cámara</button>
   </div>
 </div>
+
+<div class="visor-foto" id="visor-foto" hidden><img id="visor-img" alt=""><button type="button" id="visor-cerrar">Cerrar</button></div>
 
 <div class="total" role="status" aria-live="polite">
   <div class="in">
@@ -404,12 +470,13 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   const ajuste = { x: 0, y: 0, s: 1 };
   let urlFoto = null, ajustando = false, mov = null;
   function aplicarAjuste() { img.style.transform = `translate(${ajuste.x}%, ${ajuste.y}%) scale(${ajuste.s})`; }
-  function mostrarFoto(src) {
+  function mostrarFoto(src, sinAuto) {
     img.onload = () => {
+      $("mini-pre").src = img.src; $("mini-pre").hidden = false; $("vacia-pre").hidden = true;
       img.hidden = false; $("esquema").style.display = "none";
       $("quitar-foto").hidden = false; $("auto").hidden = false;
       ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
-      autoUbicar();
+      if (sinAuto) dibujar(); else autoUbicar();
     };
     img.onerror = () => { alertaFoto("No se pudo mostrar esa imagen. Pruebe con otra foto (JPG o PNG)."); };
     img.src = src;
@@ -606,6 +673,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (ajustando) modoAjustar(false);
     if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
     img.removeAttribute("src"); img.hidden = true;
+    $("mini-pre").hidden = true; $("mini-pre").removeAttribute("src"); $("vacia-pre").hidden = false;
     for (const p of pts) { delete p.fx; delete p.fy; }
     dibujar();
     $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true; $("auto").hidden = true;
@@ -629,7 +697,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     caja.querySelector('[data-r="no"]').focus();
   }
   function enlazar() {
-    const n = $("nuevo"); if (n) n.onclick = () => confirmar("nuevo-caja", "¿Borrar unidades y foto?", () => { pts.forEach(p => p.v = 0); quitarFoto(); guardar(); cerrar(); });
+    const n = $("nuevo"); if (n) n.onclick = () => confirmar("nuevo-caja", "¿Empezar un paciente nuevo? Lo que no guardó se pierde.", () => { pts.forEach(p => p.v = 0); quitarFoto(); guardar(); cerrar(); fichaNueva(); });
     const r = $("restaurar"); if (r) r.onclick = () => confirmar("restaurar-caja", "¿Volver a los puntos originales?", () => { pts = base(); sigId = BASE.length + 1; guardar(); cerrar(); });
   }
   enlazar();
@@ -638,7 +706,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     const total = pts.reduce((s, p) => s + p.v, 0), porZona = {};
     for (const p of pts) if (p.v) porZona[p.z] = (porZona[p.z] || 0) + p.v;
     const fecha = new Date().toLocaleDateString("es-AR");
-    const lineas = [`Aplicación de toxina botulínica — ${fecha}`, `Total: ${total} U (${pts.filter(p => p.v).length} puntos)`]
+    const dp = datosPaciente();
+    const lineas = [`Paciente: ${[dp.nombre, dp.apellido].filter(Boolean).join(" ") || "sin nombre"}`, `Fecha: ${dp.fecha ? dp.fecha.split("-").reverse().join("/") : fecha} — Producto: ${dp.producto}`, `Total: ${total} U (${pts.filter(p => p.v).length} puntos)`]
       .concat(Object.keys(ZONAS).filter(z => porZona[z]).map(z => `${ZONAS[z]}: ${porZona[z]} U`));
     const texto = lineas.join("\n"), btn = ev.currentTarget;
     const ok = () => { btn.textContent = "Copiado"; setTimeout(() => btn.textContent = "Copiar resumen", 1600); };
@@ -651,6 +720,136 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (!ta) { ta = document.createElement("textarea"); ta.id = "texto-resumen"; ta.rows = 6; ta.style.width = "100%"; ta.setAttribute("aria-label", "Resumen para copiar"); document.querySelector(".panel").append(ta); }
     ta.value = texto; ta.focus(); ta.select();
   }
+
+  // ---------- Fichas de pacientes: se guardan SOLO en este celular (IndexedDB), nunca se envían
+  const DB = {
+    db: null,
+    abrir() {
+      if (this.db) return Promise.resolve(this.db);
+      return new Promise((ok, mal) => {
+        const r = indexedDB.open("mapa-botox", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("fichas", { keyPath: "id" });
+        r.onsuccess = () => { this.db = r.result; ok(this.db); };
+        r.onerror = () => mal(r.error);
+      });
+    },
+    async tx(modo, fn) {
+      const db = await this.abrir();
+      return new Promise((ok, mal) => {
+        const t = db.transaction("fichas", modo), req = fn(t.objectStore("fichas"));
+        t.oncomplete = () => ok(req ? req.result : undefined); t.onerror = () => mal(t.error); t.onabort = () => mal(t.error);
+      });
+    },
+    poner(f) { return this.tx("readwrite", st => st.put(f)); },
+    borrar(id) { return this.tx("readwrite", st => st.delete(id)); },
+    todas() { return this.tx("readonly", st => st.getAll()); }
+  };
+  let fichaId = null, fichaCreada = null, fotoPost = null;
+  const hoy = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  function datosPaciente() {
+    return { nombre: $("f-nombre").value.trim(), apellido: $("f-apellido").value.trim(), fecha: $("f-fecha").value || hoy(),
+             producto: $("f-xeomin").checked ? "Xeomin" : "Botox" };
+  }
+  function msgFicha(t, ok) { const m = $("msg-ficha"); m.textContent = t; m.className = "nota" + (ok ? " ok" : t ? " peligro" : ""); }
+  function ponerPost(src) {
+    fotoPost = src || null;
+    $("mini-post").hidden = !fotoPost; $("vacia-post").hidden = !!fotoPost; $("post-quitar").hidden = !fotoPost;
+    if (fotoPost) $("mini-post").src = fotoPost; else $("mini-post").removeAttribute("src");
+  }
+  function fichaNueva() {
+    fichaId = null; fichaCreada = null; $("f-nombre").value = ""; $("f-apellido").value = ""; $("f-fecha").value = hoy();
+    $("f-botox").checked = true; ponerPost(null); $("estado-ficha").textContent = "Ficha nueva"; msgFicha("");
+  }
+  function comprimir(src, max = 1400) {        // achica la foto para guardarla (JPEG), mismo encuadre
+    return new Promise((ok, mal) => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+        const cv = document.createElement("canvas"); cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); ok(cv.toDataURL("image/jpeg", 0.85));
+      };
+      im.onerror = () => mal(new Error("imagen"));
+      im.src = src;
+    });
+  }
+  function leerArchivo(f) { return new Promise((ok, mal) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => mal(l.error); l.readAsDataURL(f); }); }
+  async function cargarPost(ev) {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try { ponerPost(await comprimir(await leerArchivo(f))); msgFicha(""); } catch (e) { msgFicha("No se pudo leer esa foto. Pruebe con otra."); }
+  }
+  $("post-cam").addEventListener("change", cargarPost);
+  $("post-in").addEventListener("change", cargarPost);
+  $("post-quitar").addEventListener("click", () => ponerPost(null));
+
+  $("guardar-ficha").addEventListener("click", async () => {
+    const d = datosPaciente();
+    if (!d.nombre || !d.apellido) { msgFicha("Complete nombre y apellido para guardar."); (!d.nombre ? $("f-nombre") : $("f-apellido")).focus(); return; }
+    const btn = $("guardar-ficha"); btn.disabled = true; msgFicha("Guardando…", true);
+    try {
+      const fotoPre = img.hidden || !img.src ? null : await comprimir(img.src);
+      if (!fichaId) { fichaId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); fichaCreada = Date.now(); }
+      const total = pts.reduce((a, p) => a + p.v, 0);
+      await DB.poner({ id: fichaId, ...d, pts: pts.map(p => ({ ...p })), total, fotoPre, fotoPost, creada: fichaCreada, editada: Date.now() });
+      $("estado-ficha").textContent = "Editando: " + d.apellido + ", " + d.nombre;
+      msgFicha("Ficha guardada ✓", true);
+      if (!$("lista-fichas").hidden) listar();
+    } catch (e) {
+      msgFicha("No se pudo guardar la ficha. Revise el espacio libre del celular e intente de nuevo.");
+    } finally { btn.disabled = false; }
+  });
+
+  function fechaTxt(f) { return f ? f.split("-").reverse().join("/") : ""; }
+  async function listar() {
+    const cont = $("filas"); cont.textContent = "";
+    let lista = [];
+    try { lista = await DB.todas(); } catch (e) { const p = document.createElement("p"); p.className = "nota peligro"; p.textContent = "No se pudieron leer las fichas."; cont.append(p); return; }
+    const q = $("buscar").value.trim().toLowerCase();
+    lista = lista.filter(f => !q || (f.nombre + " " + f.apellido).toLowerCase().includes(q))
+                 .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || (b.editada || 0) - (a.editada || 0));
+    if (!lista.length) { const p = document.createElement("p"); p.className = "vacio"; p.textContent = q ? "No hay fichas con ese nombre." : "Todavía no hay fichas guardadas."; cont.append(p); return; }
+    for (const f of lista) {
+      const fila = document.createElement("div"); fila.className = "fila";
+      const info = document.createElement("div");
+      const quien = document.createElement("div"); quien.className = "quien"; quien.textContent = f.apellido + ", " + f.nombre;
+      const det = document.createElement("div"); det.className = "det";
+      det.textContent = fechaTxt(f.fecha) + " · " + f.producto + " · " + (f.total || 0) + " U" + (f.fotoPre ? " · pre" : "") + (f.fotoPost ? " · post" : "");
+      info.append(quien, det);
+      const acc = document.createElement("div"); acc.className = "acc";
+      const abrirB = document.createElement("button"); abrirB.type = "button"; abrirB.textContent = "Abrir"; abrirB.onclick = () => cargarFicha(f);
+      const borrarB = document.createElement("button"); borrarB.type = "button"; borrarB.textContent = "Eliminar"; borrarB.className = "peligro";
+      borrarB.onclick = () => {
+        acc.textContent = "";
+        const si = document.createElement("button"); si.type = "button"; si.textContent = "Sí, eliminar"; si.className = "peligro";
+        const no = document.createElement("button"); no.type = "button"; no.textContent = "No";
+        si.onclick = async () => { try { await DB.borrar(f.id); if (fichaId === f.id) fichaNueva(); } catch (e) {} listar(); };
+        no.onclick = () => listar();
+        acc.append(si, no); no.focus();
+      };
+      acc.append(abrirB, borrarB); fila.append(info, acc); cont.append(fila);
+    }
+  }
+  function cargarFicha(f) {
+    if (editando) $("editar").click();
+    quitarFoto();
+    pts = (f.pts || []).map(p => ({ ...p })); sigId = Math.max(BASE.length, ...pts.map(p => p.id)) + 1;
+    fichaId = f.id; fichaCreada = f.creada || null;
+    $("f-nombre").value = f.nombre || ""; $("f-apellido").value = f.apellido || ""; $("f-fecha").value = f.fecha || hoy();
+    (f.producto === "Xeomin" ? $("f-xeomin") : $("f-botox")).checked = true;
+    ponerPost(f.fotoPost || null);
+    if (f.fotoPre) mostrarFoto(f.fotoPre, true);
+    guardar(); cerrar();
+    $("estado-ficha").textContent = "Editando: " + f.apellido + ", " + f.nombre; msgFicha("");
+    $("lista-fichas").hidden = true; window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  $("ver-fichas").addEventListener("click", () => { $("lista-fichas").hidden = false; listar(); $("lista-fichas").scrollIntoView({ behavior: "smooth" }); });
+  $("cerrar-lista").addEventListener("click", () => { $("lista-fichas").hidden = true; });
+  $("buscar").addEventListener("input", listar);
+  function verFoto(src) { if (!src) return; $("visor-img").src = src; $("visor-foto").hidden = false; }
+  $("mini-pre").addEventListener("click", () => verFoto($("mini-pre").src));
+  $("mini-post").addEventListener("click", () => verFoto(fotoPost));
+  $("visor-cerrar").addEventListener("click", () => { $("visor-foto").hidden = true; });
+  $("visor-foto").addEventListener("click", ev => { if (ev.target === $("visor-foto")) $("visor-foto").hidden = true; });
+  fichaNueva();
 
   window.addEventListener("resize", () => { if (!picker.hidden) cerrar(); });
   dibujar();
