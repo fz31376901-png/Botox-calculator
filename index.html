@@ -169,15 +169,27 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .cam-acc button { background: #1d262f; color: #fff; border-color: #34414d; }
 .cam-acc .disparo { width: 72px; height: 72px; border-radius: 50%; background: #fff; border: 5px solid #8a96a1; padding: 0; }
 @media (prefers-reduced-motion: no-preference) { .pt .d { transition: fill 0.15s ease; } }
+
+/* Cerrojo: a terceros se les muestra 404; en equipos activados con el link secreto del dueño se pide PIN */
+#cerrojo { position: fixed; inset: 0; z-index: 100; background: #fff; color: #24292f; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; }
+#cerrojo[hidden] { display: none !important; }
+#cerrojo .c404 { font-size: 5rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; color: #57606a; }
+#cerrojo p { margin: 0; color: #57606a; }
+#cerrojo form { display: grid; gap: 10px; width: min(280px, 100%); }
+#cerrojo input { font: 600 1.4rem ui-monospace, monospace; text-align: center; letter-spacing: 0.3em; padding: 10px; border: 1px solid #d0d7de; border-radius: 8px; width: 100%; }
+#cerrojo button { font: 600 1rem -apple-system, "Segoe UI", Roboto, sans-serif; padding: 10px; border-radius: 8px; border: 1px solid #1d5c86; background: #1d5c86; color: #fff; }
+#cerrojo .err { color: #cf222e; min-height: 1.2em; }
 </style>
 </head>
 <body>
+<div id="cerrojo"><div class="c404">404</div><p id="cerrojo-txt">No encontrado</p><form id="cerrojo-form" hidden></form></div>
+
 
 
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v8 · 15-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v9 · 15-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -310,6 +322,42 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   </div>
 </div>
 
+<script>
+// [15-12] Regla del dueño: a terceros, 404. Solo los equipos activados con el link secreto del dueño muestran la app, y piden PIN.
+(function () {
+  const H = "182e884e251c6a292c009da0dee5b95aea742e337e37d2736aba732509e22458", K_EQ = "mb-equipo", K_PIN = "mb-pin", c = document.getElementById("cerrojo"), form = document.getElementById("cerrojo-form"), txt = document.getElementById("cerrojo-txt");
+  const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, "0")).join("");
+  const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const poner = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  let ultimoUso = Date.now();
+  function pedirPin(crear) {
+    txt.textContent = crear ? "Cree un PIN de 4 a 8 números para abrir la app" : "Ingrese su PIN";
+    form.innerHTML = '<input id="pin1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="PIN">' +
+      (crear ? '<input id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Repita el PIN" placeholder="repetir">' : '') +
+      '<button type="submit">' + (crear ? "Guardar PIN" : "Abrir") + '</button><div class="err" id="pin-err"></div>';
+    form.hidden = false; const p1 = document.getElementById("pin1"); p1.focus();
+    form.onsubmit = async ev => {
+      ev.preventDefault(); const v = p1.value.trim(), err = document.getElementById("pin-err");
+      if (!/^\d{4,8}$/.test(v)) { err.textContent = "Use de 4 a 8 números."; return; }
+      if (crear) {
+        if (v !== document.getElementById("pin2").value.trim()) { err.textContent = "Los PIN no coinciden."; return; }
+        poner(K_PIN, await sha(v + "|mapa-botox")); abrir();
+      } else if (await sha(v + "|mapa-botox") === leer(K_PIN)) abrir();
+      else { err.textContent = "PIN incorrecto."; p1.value = ""; }
+    };
+  }
+  function abrir() { c.hidden = true; form.hidden = true; form.innerHTML = ""; ultimoUso = Date.now(); }
+  function cerrar() { if (leer(K_EQ) === H && leer(K_PIN)) { c.hidden = false; pedirPin(false); } }
+  async function inicio() {
+    const k = new URLSearchParams(location.search).get("k");
+    if (k && await sha(k) === H) { poner(K_EQ, H); history.replaceState(null, "", location.pathname); if (!leer(K_PIN) || new URLSearchParams(location.search).has("nuevo-pin")) { pedirPin(true); return; } }
+    if (leer(K_EQ) !== H) { txt.textContent = "No encontrado"; return; }   // terceros: solo 404
+    leer(K_PIN) ? pedirPin(false) : pedirPin(true);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) ultimoUso = Date.now(); else if (Date.now() - ultimoUso > 2 * 60 * 1000) cerrar(); });
+  inicio();
+})();
+</script>
 <script>
 (function () {
   const W = 720, H = 1100, CLAVE = "mapa-botox-v3";
