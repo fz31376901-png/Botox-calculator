@@ -75,7 +75,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .analisis-linea { display: flex; gap: 8px; align-items: flex-start; font-size: 0.95rem; }
 .mapa-col { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .lienzo { position: relative; width: 100%; max-width: 560px; aspect-ratio: 720 / 1100; background: var(--panel);
-  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; touch-action: manipulation; }
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; touch-action: none; }
 .lienzo svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .lienzo .foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: center center; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .ajustando .lienzo { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; cursor: move; touch-action: none; }
@@ -192,8 +192,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v11 · 16-12</small></h1>
-      <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v12 · 16-12</small></h1>
+      <p class="hint">Toque corto en un punto: elige las unidades. Mantenga 2 segundos y mueva el dedo: cambia el lugar del punto.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
       <span><i class="l0"></i>sin aplicar</span>
@@ -255,7 +255,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <input id="zoom" type="range" min="0.5" max="4" step="0.02" value="1">
     <span>Arrastre la foto con un dedo; agrande o achique con dos dedos.</span>
   </div>
-  <p class="nota" id="nota-editar" hidden>Modo mover: arrastre los puntos para ajustarlos al rostro del paciente. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
+  <p class="nota" id="nota-editar" hidden>Modo mover: mantenga un punto 2 segundos y muévalo con el dedo. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
 
   <div class="cuerpo">
     <div class="mapa-col">
@@ -486,24 +486,36 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   }
 
   let arrastre = null;
+  const LARGO_MS = 2000;                       // mantener 2 s = mover el punto con el dedo
+  svg.addEventListener("contextmenu", ev => ev.preventDefault());
   svg.addEventListener("pointerdown", ev => {
     const g = ev.target.closest(".pt");
     if (!g) return;
     const p = pts.find(q => q.id === +g.dataset.id); if (!p) return;
-    arrastre = { p, x0: ev.clientX, y0: ev.clientY, movio: false };
-    if (editando) { svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+    ev.preventDefault();
+    try { svg.setPointerCapture(ev.pointerId); } catch (e) {}
+    arrastre = { p, x0: ev.clientX, y0: ev.clientY, movio: false, largo: false, t: null };
+    arrastre.t = setTimeout(() => {
+      if (!arrastre || arrastre.p !== p || arrastre.movio) return;
+      arrastre.largo = true; abierto = p.id; picker.hidden = true; dibujar();
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, LARGO_MS);
   });
   svg.addEventListener("pointermove", ev => {
-    if (!arrastre || !editando) return;
-    if (Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0) > 4) arrastre.movio = true;
-    if (arrastre.movio) { const q = aSvg(ev); if (conFoto()) { arrastre.p.fx = Math.round(q.x); arrastre.p.fy = Math.round(q.y); } else { arrastre.p.x = Math.round(q.x); arrastre.p.y = Math.round(q.y); } picker.hidden = true; abierto = null; dibujar(); }
+    if (!arrastre) return;
+    const d = Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0);
+    if (!arrastre.largo) { if (d > 6) { clearTimeout(arrastre.t); arrastre.movio = true; } return; }
+    const q = aSvg(ev), p = arrastre.p;
+    if (conFoto()) { p.fx = Math.round(q.x); p.fy = Math.round(q.y); } else { p.x = Math.round(q.x); p.y = Math.round(q.y); }
+    arrastre.movio = true; dibujar();
   });
+  const terminar = ev => {
+    const a = arrastre; arrastre = null; clearTimeout(a.t);
+    if (a.largo) { guardar(); abierto = null; dibujar(); return; }          // mantuvo y movió: el punto queda en su lugar, sin menú
+    if (!a.movio) { ev.stopPropagation(); abrir(a.p); }                     // toque corto: menú de unidades
+  };
   svg.addEventListener("pointerup", ev => {
-    if (arrastre) {
-      const a = arrastre; arrastre = null;
-      if (a.movio) { guardar(); return; }
-      ev.stopPropagation(); abrir(a.p); return;
-    }
+    if (arrastre) { terminar(ev); return; }
     if (editando && !ev.target.closest(".pt")) {
       const q = aSvg(ev);
       let cerca = pts[0], dmin = Infinity;
@@ -515,6 +527,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     }
     if (!picker.hidden) cerrar();
   });
+  svg.addEventListener("pointercancel", () => { if (arrastre) { clearTimeout(arrastre.t); arrastre = null; abierto = null; dibujar(); } });
   svg.addEventListener("keydown", ev => {
     const g = ev.target.closest && ev.target.closest(".pt");
     if (g && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); const p = pts.find(q => q.id === +g.dataset.id); if (p) abrir(p); }
