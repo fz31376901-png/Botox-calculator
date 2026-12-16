@@ -71,6 +71,7 @@ button:focus-visible, .boton:focus-within, .opc:focus-visible { outline: 2px sol
 button.activo { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 .boton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
+.mapa-col { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .lienzo { position: relative; width: 100%; max-width: 560px; aspect-ratio: 720 / 1100; background: var(--panel);
   border: 1px solid var(--border); border-radius: 12px; overflow: hidden; touch-action: manipulation; }
 .lienzo svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -91,7 +92,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .pt.sel .d { stroke: var(--accent); stroke-width: 4; }
 .editando .pt { cursor: grab; }
 
-.picker { position: absolute; z-index: 5; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+.picker { position: static; flex-wrap: wrap; justify-content: center; width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 6px 22px rgb(0 0 0 / 0.22); padding: 6px; display: flex; gap: 4px; align-items: center; }
 .picker .opc { font: 600 1rem var(--font-num); width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--bg); color: var(--ink); cursor: pointer; justify-content: center; padding: 0; }
@@ -189,7 +190,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v9 · 15-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v10 · 16-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -254,6 +255,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   <p class="nota" id="nota-editar" hidden>Modo mover: arrastre los puntos para ajustarlos al rostro del paciente. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
 
   <div class="cuerpo">
+    <div class="mapa-col">
     <div class="lienzo" id="lienzo">
       <img class="foto" id="foto" alt="Foto del paciente" hidden>
       <svg id="mapa" viewBox="0 0 720 1100" role="img" aria-label="Mapa de rostro, cuello y escote con puntos de aplicación">
@@ -282,6 +284,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
         </g>
         <g id="puntos"></g>
       </svg>
+      </div>
       <div class="picker" id="picker" hidden></div>
     </div>
 
@@ -440,6 +443,11 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     }
   }
 
+  function mover(p, dx, dy) {                    // mover un punto de a poco, con flechas
+    if (conFoto()) { p.fx = Math.round(Math.max(8, Math.min(W - 8, PX(p) + dx))); p.fy = Math.round(Math.max(8, Math.min(H - 8, PY(p) + dy))); }
+    else { p.x = Math.round(Math.max(8, Math.min(W - 8, p.x + dx))); p.y = Math.round(Math.max(8, Math.min(H - 8, p.y + dy))); }
+    guardar(); dibujar();
+  }
   function cerrar() { abierto = null; picker.hidden = true; dibujar(); }
 
   function abrir(p) {
@@ -448,7 +456,10 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (editando) {
       const b = document.createElement("button"); b.type = "button"; b.className = "borrar"; b.textContent = "Eliminar punto";
       b.onclick = ev => { ev.stopPropagation(); pts = pts.filter(q => q.id !== p.id); guardar(); cerrar(); };
-      picker.append(b);
+      for (const [dx, dy, t] of [[-6, 0, "←"], [0, -6, "↑"], [0, 6, "↓"], [6, 0, "→"]]) {
+        const bt = document.createElement("button"); bt.type = "button"; bt.className = "opc"; bt.textContent = t; bt.setAttribute("aria-label", "Mover punto");
+        bt.onclick = ev => { ev.stopPropagation(); mover(p, dx, dy); }; picker.insertBefore(bt, b);
+      }
     } else {
       for (let u = 0; u <= 4; u++) {
         const b = document.createElement("button"); b.type = "button";
@@ -459,12 +470,6 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       }
     }
     picker.hidden = false;
-    const r = lienzo.getBoundingClientRect(), px = PX(p) / W * r.width, py = PY(p) / H * r.height;
-    const pw = picker.offsetWidth, ph = picker.offsetHeight;
-    let left = px - pw / 2, top = py - ph - 22;
-    if (top < 6) top = py + 22;
-    left = Math.max(6, Math.min(r.width - pw - 6, left));
-    picker.style.left = left + "px"; picker.style.top = top + "px";
     dibujar();
     const f = picker.querySelector(".elegido, button"); if (f) f.focus({ preventScroll: true });
   }
