@@ -71,6 +71,8 @@ button:focus-visible, .boton:focus-within, .opc:focus-visible { outline: 2px sol
 button.activo { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 .boton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
+#analisis[hidden], .picker[hidden] { display: none !important; }
+.analisis-linea { display: flex; gap: 8px; align-items: flex-start; font-size: 0.95rem; }
 .mapa-col { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .lienzo { position: relative; width: 100%; max-width: 560px; aspect-ratio: 720 / 1100; background: var(--panel);
   border: 1px solid var(--border); border-radius: 12px; overflow: hidden; touch-action: manipulation; }
@@ -190,7 +192,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v10 · 16-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v11 · 16-12</small></h1>
       <p class="hint">Rostro, cuello y escote. Toque un punto y elija las unidades (0 a 4). La suma se ve abajo.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -241,6 +243,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       <input id="foto-in" type="file" accept="image/*">
     </label>
     <button id="auto" type="button" hidden>Volver a ubicar puntos</button>
+    <button id="analizar" type="button" hidden>Analizar la cara</button>
     <button id="ajustar" type="button" aria-pressed="false" hidden>Ajustar foto</button>
     <button id="quitar-foto" type="button" hidden>Quitar foto</button>
     <button id="editar" type="button" aria-pressed="false">Mover puntos</button>
@@ -286,6 +289,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       </svg>
       </div>
       <div class="picker" id="picker" hidden></div>
+      <div class="panel" id="analisis" hidden></div>
     </div>
 
     <section class="panel" aria-labelledby="t-zonas">
@@ -525,7 +529,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   function aplicarAjuste() { img.style.transform = `translate(${ajuste.x}%, ${ajuste.y}%) scale(${ajuste.s})`; }
   function mostrarFoto(src, sinAuto) {
     img.onload = () => {
-      $("mini-pre").src = img.src; $("mini-pre").hidden = false; $("vacia-pre").hidden = true;
+      $("mini-pre").src = img.src; $("mini-pre").hidden = false; $("vacia-pre").hidden = true; $("analizar").hidden = false;
       img.hidden = false; $("esquema").style.display = "none";
       $("quitar-foto").hidden = false; $("auto").hidden = false;
       ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
@@ -722,11 +726,51 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   }
   $("auto").addEventListener("click", autoUbicar);
 
+  // Análisis de la cara: TODO en este celular (MediaPipe ya cargado); la foto no se envía a ningún lado.
+  async function analizarCara() {
+    const out = $("analisis"); out.hidden = false; out.textContent = "";
+    const linea = (ok, t) => el("div", { class: "analisis-linea" }, el("span", { style: "font-weight:700;color:" + (ok ? "#1f8a4c" : "#b26a00") }, ok ? "✓" : "⚠"), el("span", null, t));
+    out.append(el("h2", null, "Análisis de la cara"), el("p", { class: "nota" }, "Se hace en este celular. La foto no sale del teléfono."));
+    if (img.hidden || !img.naturalWidth) { out.append(el("p", { class: "nota" }, "Primero cargue una foto.")); return; }
+    try {
+      const d = await cargarDetector();
+      const r = d.detect(img), L = r && r.faceLandmarks && r.faceLandmarks[0];
+      if (!L) { out.append(linea(false, "No encuentro una cara. Use una foto de frente y con buena luz.")); return; }
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const X = i => L[i].x * w, Y = i => L[i].y * h;
+      out.append(linea(true, "Cara detectada"));
+      const eyeD = Math.hypot(X(263) - X(33), Y(263) - Y(33)) || 1;
+      const yaw = (X(1) - (X(33) + X(263)) / 2) / eyeD;
+      out.append(Math.abs(yaw) < 0.12 ? linea(true, "De frente") : linea(false, "Gire un poco la cabeza para quedar de frente"));
+      const roll = Math.atan2(Y(263) - Y(33), X(263) - X(33)) * 180 / Math.PI;
+      out.append(Math.abs(roll) < 7 ? linea(true, "Cabeza derecha") : linea(false, "La cabeza está inclinada (" + Math.round(roll) + "°): enderécela"));
+      const fw = Math.abs(X(454) - X(234)) / w;
+      out.append(fw >= 0.35 && fw <= 0.85 ? linea(true, "Tamaño de la cara adecuado") : linea(false, fw < 0.35 ? "La cara está lejos: acerque la cámara" : "La cara está muy cerca: aléjela"));
+      const dL = Math.abs(X(1) - X(234)), dR = Math.abs(X(454) - X(1));
+      const sim = Math.round(100 * (1 - Math.abs(dL - dR) / ((dL + dR) || 1)));
+      out.append(linea(sim >= 90, "Simetría de la cara: " + sim + " %" + (sim >= 90 ? "" : " (puede venir de la pose)")));
+      const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64; const cx = cv.getContext("2d"); cx.drawImage(img, 0, 0, 64, 64);
+      const datos = cx.getImageData(0, 0, 64, 64).data; let suma = 0;
+      for (let i = 0; i < datos.length; i += 4) suma += (datos[i] + datos[i + 1] + datos[i + 2]) / 3;
+      const luz = suma / (datos.length / 4);
+      out.append(luz < 80 ? linea(false, "Poca luz: busque una luz de frente") : luz > 210 ? linea(false, "Demasiada luz: evite el sol directo o el flash") : linea(true, "Iluminación adecuada"));
+      const contorno = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+      const poli = contorno.map(i => [X(i), Y(i)]);
+      const dentro = (x, y) => { let c = false; for (let i = 0, j = poli.length - 1; i < poli.length; j = i++) { const [xi, yi] = poli[i], [xj, yj] = poli[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+      const k = Math.max(W / w, H / h), ox = (W - w * k) / 2, oy = (H - h * k) / 2;
+      const fuera = pts.filter(p => p.z !== "cuello" && p.z !== "escote" && !dentro((PX(p) - ox) / k, (PY(p) - oy) / k));
+      out.append(fuera.length
+        ? linea(false, fuera.length + " punto(s) quedan fuera de la cara (" + [...new Set(fuera.map(p => ZONAS[p.z]))].join(", ") + "). Muévalos con las flechas.")
+        : linea(true, "Los puntos de la cara están sobre el rostro"));
+    } catch (e) { out.append(linea(false, "No pude analizar la foto. Revise la conexión (la primera vez necesita internet) e intente de nuevo.")); }
+  }
+  $("analizar").addEventListener("click", analizarCara);
+
   function quitarFoto() {
     if (ajustando) modoAjustar(false);
     if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
     img.removeAttribute("src"); img.hidden = true;
-    $("mini-pre").hidden = true; $("mini-pre").removeAttribute("src"); $("vacia-pre").hidden = false;
+    $("mini-pre").hidden = true; $("mini-pre").removeAttribute("src"); $("vacia-pre").hidden = false; $("analizar").hidden = true; $("analisis").hidden = true;
     for (const p of pts) { delete p.fx; delete p.fy; }
     dibujar();
     $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true; $("auto").hidden = true;
