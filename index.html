@@ -192,7 +192,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v13 · 17-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v14 · 17-12</small></h1>
       <p class="hint">Toque corto en un punto: elige las unidades. Doble toque en un lugar vacío: agrega un punto. Mantenga 2 segundos y mueva el dedo: cambia el lugar.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -247,6 +247,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <button id="ajustar" type="button" aria-pressed="false" hidden>Ajustar foto</button>
     <button id="quitar-foto" type="button" hidden>Quitar foto</button>
     <button id="editar" type="button" aria-pressed="false">Mover puntos</button>
+    <button id="agregar" type="button" aria-pressed="false">+ Agregar punto</button>
     <button id="copiar" type="button">Copiar resumen</button>
     <span id="nuevo-caja"><button id="nuevo" type="button">Nuevo paciente</button></span>
   </div>
@@ -523,10 +524,17 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (navigator.vibrate) navigator.vibrate(20);
   }
   let ultimoToque = null;                       // para detectar el doble toque en un lugar vacío
+  let agregando = false;                        // botón «+ Agregar punto»: cada toque en la cara agrega uno
+  $("agregar").addEventListener("click", () => {
+    agregando = !agregando; cerrar();
+    if (agregando && editando) $("editar").click();
+    $("agregar").classList.toggle("activo", agregando); $("agregar").setAttribute("aria-pressed", agregando);
+    $("agregar").textContent = agregando ? "Terminar de agregar" : "+ Agregar punto";
+  });
   svg.addEventListener("pointerup", ev => {
     if (arrastre) { terminar(ev); return; }
     const q = aSvg(ev);
-    if (editando) { agregarEn(q); return; }      // en «Mover puntos», un toque agrega
+    if (editando || agregando) { agregarEn(q); return; }   // en «Mover puntos» o «+ Agregar punto», un toque agrega
     const ahora = Date.now();
     if (ultimoToque && ahora - ultimoToque.t < 400 && Math.hypot(ultimoToque.x - q.x, ultimoToque.y - q.y) < 40) {
       ultimoToque = null; agregarEn(q); return;  // doble toque: punto nuevo
