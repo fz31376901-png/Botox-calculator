@@ -98,7 +98,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .pt.sel .d { stroke: var(--accent); stroke-width: 4; }
 .editando .pt { cursor: grab; }
 
-.picker { position: static; flex-wrap: wrap; justify-content: center; width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+.zoomable { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+.picker { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(82px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 24px); max-width: 560px; z-index: 30; flex-wrap: wrap; justify-content: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 6px 22px rgb(0 0 0 / 0.22); padding: 6px; display: flex; gap: 4px; align-items: center; }
 .picker .opc { font: 600 1rem var(--font-num); width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--bg); color: var(--ink); cursor: pointer; justify-content: center; padding: 0; }
@@ -196,7 +197,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v15 · 17-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v16 · 17-12</small></h1>
       <p class="hint">Toque corto en un punto: elige las unidades. Doble toque en un lugar vacío: agrega un punto. Mantenga 2 segundos y mueva el dedo: cambia el lugar.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -248,6 +249,9 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     </label>
     <button id="auto" type="button" hidden>Volver a ubicar puntos</button>
     <button id="analizar" type="button" hidden>Analizar la cara</button>
+    <button id="zm-mas" type="button" hidden>Acercar</button>
+    <button id="zm-menos" type="button" hidden>Alejar</button>
+    <button id="zm-todo" type="button" hidden>Ver todo</button>
     <button id="ajustar" type="button" aria-pressed="false" hidden>Ajustar foto</button>
     <button id="quitar-foto" type="button" hidden>Quitar foto</button>
     <button id="editar" type="button" aria-pressed="false">Mover puntos</button>
@@ -265,6 +269,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   <div class="cuerpo">
     <div class="mapa-col">
     <div class="lienzo" id="lienzo">
+      <div class="zoomable" id="zoomable">
       <img class="foto" id="foto" alt="Foto del paciente" hidden>
       <svg id="mapa" viewBox="0 0 720 1100" role="img" aria-label="Mapa de rostro, cuello y escote con puntos de aplicación">
         <g class="esquema" id="esquema">
@@ -292,6 +297,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
         </g>
         <g id="puntos"></g>
       </svg>
+      </div>
       </div>
       <div class="picker" id="picker" hidden></div>
       <div class="panel" id="analisis" hidden></div>
@@ -481,12 +487,21 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     });
     picker.append(mov, car, del);
     if (moviendoPunto === p.id) {
-      for (const [dx, dy, t] of [[-6, 0, "←"], [0, -6, "↑"], [0, 6, "↓"], [6, 0, "→"]]) {
+      for (const n of [1, 3, 8]) {
+        const bt = el("button", { type: "button", class: "accion" + (pasoMover === n ? " on" : "") }, "paso " + n);
+        bt.addEventListener("click", ev => { ev.stopPropagation(); pasoMover = n; abrir(p); }); picker.append(bt);
+      }
+      for (const [sx, sy, t] of [[-1, 0, "←"], [0, -1, "↑"], [0, 1, "↓"], [1, 0, "→"]]) {
         const bt = el("button", { type: "button", class: "opc", "aria-label": "Mover punto" }, t);
-        bt.addEventListener("click", ev => { ev.stopPropagation(); mover(p, dx, dy); });
+        bt.addEventListener("click", ev => { ev.stopPropagation(); mover(p, sx * pasoMover, sy * pasoMover); });
         picker.append(bt);
       }
     }
+    const cerrarB = el("button", { type: "button", class: "accion", "aria-label": "Cerrar menú" }, "✕");
+    cerrarB.addEventListener("click", ev => { ev.stopPropagation(); cerrar(); });
+    picker.append(cerrarB);
+    const rect = svg.getBoundingClientRect(), yPt = rect.top + PY(p) / H * rect.height;
+    if (yPt > window.innerHeight - 250 || yPt < 90) window.scrollBy({ top: yPt - window.innerHeight * 0.35, behavior: "smooth" });
     picker.hidden = false; dibujar();
   }
   function mostrarCar(p) {                      // características: nombre o nota del punto
@@ -506,33 +521,73 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   }
 
   let arrastre = null;
-  const LARGO_MS = 2000;                       // mantener 2 s = mover el punto con el dedo
+  const LARGO_MS = 2000;                        // mantener 2 s = mover el punto con el dedo
+  let pasoMover = 3;                            // tamaño del paso de las flechas (1, 3 u 8)
+  const ptrs = new Map(); let pinza = null, pan = null;
+  let zoomEst = { z: 1, x: 0, y: 0 };           // acercar la foto: escala y desplazamiento
+  function aplicarZoom() {
+    const r = lienzo.getBoundingClientRect();
+    zoomEst.z = Math.max(1, Math.min(4, zoomEst.z));
+    const mx = (zoomEst.z - 1) * r.width / 2, my = (zoomEst.z - 1) * r.height / 2;
+    zoomEst.x = Math.max(-mx, Math.min(mx, zoomEst.x)); zoomEst.y = Math.max(-my, Math.min(my, zoomEst.y));
+    $("zoomable").style.transform = "translate(" + zoomEst.x + "px," + zoomEst.y + "px) scale(" + zoomEst.z + ")";
+  }
+  function zoomPaso(f) { zoomEst.z *= f; if (zoomEst.z < 1.05) zoomEst = { z: 1, x: 0, y: 0 }; aplicarZoom(); }
+  $("zm-mas").addEventListener("click", () => zoomPaso(1.3));
+  $("zm-menos").addEventListener("click", () => zoomPaso(1 / 1.3));
+  $("zm-todo").addEventListener("click", () => { zoomEst = { z: 1, x: 0, y: 0 }; aplicarZoom(); });
   svg.addEventListener("contextmenu", ev => ev.preventDefault());
   svg.addEventListener("pointerdown", ev => {
-    const g = ev.target.closest(".pt");
-    if (!g) return;
-    const p = pts.find(q => q.id === +g.dataset.id); if (!p) return;
-    ev.preventDefault();
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     try { svg.setPointerCapture(ev.pointerId); } catch (e) {}
-    arrastre = { p, x0: ev.clientX, y0: ev.clientY, movio: false, largo: false, t: null };
-    arrastre.t = setTimeout(() => {
-      if (!arrastre || arrastre.p !== p || arrastre.movio) return;
-      arrastre.largo = true; abierto = p.id; picker.hidden = true; dibujar();
-      if (navigator.vibrate) navigator.vibrate(40);
-    }, LARGO_MS);
+    if (ptrs.size >= 2) {                       // dos dedos: pellizcar para acercar o alejar
+      if (arrastre) { clearTimeout(arrastre.t); arrastre = null; dibujar(); }
+      pan = null; const [a, b] = [...ptrs.values()];
+      pinza = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoomEst.z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, x0: zoomEst.x, y0: zoomEst.y };
+      ev.preventDefault(); return;
+    }
+    const g = ev.target.closest(".pt");
+    if (g) {
+      const p = pts.find(q => q.id === +g.dataset.id); if (!p) return;
+      ev.preventDefault();
+      arrastre = { p, x0: ev.clientX, y0: ev.clientY, movio: false, largo: false, t: null, dx: 0, dy: 0 };
+      arrastre.t = setTimeout(() => {
+        if (!arrastre || arrastre.p !== p || arrastre.movio) return;
+        arrastre.largo = true; abierto = p.id; picker.hidden = true; dibujar();
+        const f = aSvg({ clientX: arrastre.x0, clientY: arrastre.y0 });
+        arrastre.dx = PX(p) - f.x; arrastre.dy = PY(p) - f.y;   // el punto no salta: sigue la distancia con el dedo
+        if (navigator.vibrate) navigator.vibrate(40);
+      }, LARGO_MS);
+      return;
+    }
+    pan = { x0: ev.clientX, y0: ev.clientY, ox: zoomEst.x, oy: zoomEst.y, movio: false };   // lugar libre: arrastrar mueve la foto si está acercada
   });
   svg.addEventListener("pointermove", ev => {
-    if (!arrastre) return;
-    const d = Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0);
-    if (!arrastre.largo) { if (d > 6) { clearTimeout(arrastre.t); arrastre.movio = true; } return; }
-    const q = aSvg(ev), p = arrastre.p;
-    if (conFoto()) { p.fx = Math.round(q.x); p.fy = Math.round(q.y); } else { p.x = Math.round(q.x); p.y = Math.round(q.y); }
-    arrastre.movio = true; dibujar();
+    if (ptrs.has(ev.pointerId)) ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinza && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      zoomEst.z = pinza.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinza.d0);
+      zoomEst.x = pinza.x0 + ((a.x + b.x) / 2 - pinza.mx); zoomEst.y = pinza.y0 + ((a.y + b.y) / 2 - pinza.my);
+      aplicarZoom(); return;
+    }
+    if (arrastre) {
+      if (!arrastre.largo) { if (Math.hypot(ev.clientX - arrastre.x0, ev.clientY - arrastre.y0) > 6) { clearTimeout(arrastre.t); arrastre.movio = true; } return; }
+      const q = aSvg(ev), p = arrastre.p;
+      const nx = Math.round(Math.max(8, Math.min(W - 8, q.x + arrastre.dx))), ny = Math.round(Math.max(8, Math.min(H - 8, q.y + arrastre.dy)));
+      if (conFoto()) { p.fx = nx; p.fy = ny; } else { p.x = nx; p.y = ny; }
+      arrastre.movio = true; dibujar(); return;
+    }
+    if (pan) {
+      const dx = ev.clientX - pan.x0, dy = ev.clientY - pan.y0;
+      if (!pan.movio && Math.hypot(dx, dy) < 6) return;
+      pan.movio = true;
+      if (zoomEst.z > 1) { zoomEst.x = pan.ox + dx; zoomEst.y = pan.oy + dy; aplicarZoom(); }
+    }
   });
   const terminar = ev => {
     const a = arrastre; arrastre = null; clearTimeout(a.t);
-    if (a.largo) { guardar(); abierto = null; dibujar(); return; }          // mantuvo y movió: el punto queda en su lugar, sin menú
-    if (!a.movio) { ev.stopPropagation(); abrir(a.p); }                     // toque corto: menú de unidades
+    if (a.largo) { guardar(); abierto = null; dibujar(); return; }     // mantuvo y movió: queda en su lugar, sin menú
+    if (!a.movio) { ev.stopPropagation(); abrir(a.p); }                // toque corto: menú
   };
   function agregarEn(q) {                       // punto nuevo en ese lugar, con la zona del punto más cercano
     let cerca = pts[0], dmin = Infinity;
@@ -542,7 +597,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     pts.push(nuevo); guardar(); dibujar();
     if (navigator.vibrate) navigator.vibrate(20);
   }
-  let ultimoToque = null;                       // para detectar el doble toque en un lugar vacío
+  let ultimoToque = null;
   let agregando = false;                        // botón «+ Agregar punto»: cada toque en la cara agrega uno
   $("agregar").addEventListener("click", () => {
     agregando = !agregando; cerrar();
@@ -551,17 +606,21 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     $("agregar").textContent = agregando ? "Terminar de agregar" : "+ Agregar punto";
   });
   svg.addEventListener("pointerup", ev => {
+    ptrs.delete(ev.pointerId);
+    if (pinza) { if (ptrs.size < 2) pinza = null; return; }
     if (arrastre) { terminar(ev); return; }
+    if (pan) { const movio = pan.movio; pan = null; if (movio) return; }
     const q = aSvg(ev);
-    if (editando || agregando) { agregarEn(q); return; }   // en «Mover puntos» o «+ Agregar punto», un toque agrega
+    if (editando || agregando) { agregarEn(q); return; }
     const ahora = Date.now();
-    if (ultimoToque && ahora - ultimoToque.t < 400 && Math.hypot(ultimoToque.x - q.x, ultimoToque.y - q.y) < 40) {
-      ultimoToque = null; agregarEn(q); return;  // doble toque: punto nuevo
-    }
+    if (ultimoToque && ahora - ultimoToque.t < 400 && Math.hypot(ultimoToque.x - q.x, ultimoToque.y - q.y) < 40) { ultimoToque = null; agregarEn(q); return; }
     ultimoToque = { t: ahora, x: q.x, y: q.y };
     if (!picker.hidden) cerrar();
   });
-  svg.addEventListener("pointercancel", () => { if (arrastre) { clearTimeout(arrastre.t); arrastre = null; abierto = null; dibujar(); } });
+  svg.addEventListener("pointercancel", ev => {
+    ptrs.delete(ev.pointerId); if (ptrs.size < 2) pinza = null; pan = null;
+    if (arrastre) { clearTimeout(arrastre.t); arrastre = null; abierto = null; dibujar(); }
+  });
   svg.addEventListener("keydown", ev => {
     const g = ev.target.closest && ev.target.closest(".pt");
     if (g && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); const p = pts.find(q => q.id === +g.dataset.id); if (p) abrir(p); }
@@ -576,7 +635,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   function aplicarAjuste() { img.style.transform = `translate(${ajuste.x}%, ${ajuste.y}%) scale(${ajuste.s})`; }
   function mostrarFoto(src, sinAuto) {
     img.onload = () => {
-      $("mini-pre").src = img.src; $("mini-pre").hidden = false; $("vacia-pre").hidden = true; $("analizar").hidden = false;
+      $("mini-pre").src = img.src; $("mini-pre").hidden = false; $("vacia-pre").hidden = true; $("analizar").hidden = false; $("zm-mas").hidden = false; $("zm-menos").hidden = false; $("zm-todo").hidden = false;
       img.hidden = false; $("esquema").style.display = "none";
       $("quitar-foto").hidden = false; $("auto").hidden = false;
       ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
@@ -809,6 +868,15 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       out.append(fuera.length
         ? linea(false, fuera.length + " punto(s) quedan fuera de la cara (" + [...new Set(fuera.map(p => ZONAS[p.z]))].join(", ") + "). Muévalos con las flechas.")
         : linea(true, "Los puntos de la cara están sobre el rostro"));
+      if (fuera.length) {
+        const quitar = el("button", { type: "button", class: "prim" }, "Quitar los " + fuera.length + " punto(s) de fuera");
+        let paso = 0;
+        quitar.addEventListener("click", () => {
+          if (paso === 0) { paso = 1; quitar.textContent = "¿Quitar? toque otra vez"; return; }
+          const ids = new Set(fuera.map(p => p.id)); pts = pts.filter(p => !ids.has(p.id)); guardar(); dibujar(); analizarCara();
+        });
+        out.append(quitar);
+      }
     } catch (e) { out.append(linea(false, "No pude analizar la foto. Revise la conexión (la primera vez necesita internet) e intente de nuevo.")); }
   }
   $("analizar").addEventListener("click", analizarCara);
