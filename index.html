@@ -192,8 +192,8 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v12 · 16-12</small></h1>
-      <p class="hint">Toque corto en un punto: elige las unidades. Mantenga 2 segundos y mueva el dedo: cambia el lugar del punto.</p>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v13 · 17-12</small></h1>
+      <p class="hint">Toque corto en un punto: elige las unidades. Doble toque en un lugar vacío: agrega un punto. Mantenga 2 segundos y mueva el dedo: cambia el lugar.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
       <span><i class="l0"></i>sin aplicar</span>
@@ -514,17 +514,24 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (a.largo) { guardar(); abierto = null; dibujar(); return; }          // mantuvo y movió: el punto queda en su lugar, sin menú
     if (!a.movio) { ev.stopPropagation(); abrir(a.p); }                     // toque corto: menú de unidades
   };
+  function agregarEn(q) {                       // punto nuevo en ese lugar, con la zona del punto más cercano
+    let cerca = pts[0], dmin = Infinity;
+    for (const p of pts) { const d = Math.hypot(PX(p) - q.x, PY(p) - q.y); if (d < dmin) { dmin = d; cerca = p; } }
+    const nuevo = { id: sigId++, x: Math.round(q.x), y: Math.round(q.y), z: cerca ? cerca.z : "frente", v: 0 };
+    if (conFoto()) { nuevo.fx = nuevo.x; nuevo.fy = nuevo.y; }
+    pts.push(nuevo); guardar(); dibujar();
+    if (navigator.vibrate) navigator.vibrate(20);
+  }
+  let ultimoToque = null;                       // para detectar el doble toque en un lugar vacío
   svg.addEventListener("pointerup", ev => {
     if (arrastre) { terminar(ev); return; }
-    if (editando && !ev.target.closest(".pt")) {
-      const q = aSvg(ev);
-      let cerca = pts[0], dmin = Infinity;
-      for (const p of pts) { const d = Math.hypot(PX(p) - q.x, PY(p) - q.y); if (d < dmin) { dmin = d; cerca = p; } }
-      const nuevo = { id: sigId++, x: Math.round(q.x), y: Math.round(q.y), z: cerca ? cerca.z : "frente", v: 0 };
-      if (conFoto()) { nuevo.fx = nuevo.x; nuevo.fy = nuevo.y; }
-      pts.push(nuevo);
-      guardar(); dibujar(); return;
+    const q = aSvg(ev);
+    if (editando) { agregarEn(q); return; }      // en «Mover puntos», un toque agrega
+    const ahora = Date.now();
+    if (ultimoToque && ahora - ultimoToque.t < 400 && Math.hypot(ultimoToque.x - q.x, ultimoToque.y - q.y) < 40) {
+      ultimoToque = null; agregarEn(q); return;  // doble toque: punto nuevo
     }
+    ultimoToque = { t: ahora, x: q.x, y: q.y };
     if (!picker.hidden) cerrar();
   });
   svg.addEventListener("pointercancel", () => { if (arrastre) { clearTimeout(arrastre.t); arrastre = null; abierto = null; dibujar(); } });
