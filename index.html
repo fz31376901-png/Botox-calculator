@@ -72,6 +72,10 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 .boton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
 #analisis[hidden], .picker[hidden] { display: none !important; }
+.picker .accion { font: 600 0.85rem var(--font-ui); height: 40px; padding: 0 10px; background: var(--bg); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; }
+.picker .accion.on, .picker .accion.prim { background: var(--accent); color: #fff; border-color: var(--accent); }
+.picker .accion.peligro { color: var(--red); }
+.picker input[type=text] { flex: 1; min-width: 180px; font: 500 0.95rem var(--font-ui); padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .analisis-linea { display: flex; gap: 8px; align-items: flex-start; font-size: 0.95rem; }
 .mapa-col { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .lienzo { position: relative; width: 100%; max-width: 560px; aspect-ratio: 720 / 1100; background: var(--panel);
@@ -192,7 +196,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v14 · 17-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v15 · 17-12</small></h1>
       <p class="hint">Toque corto en un punto: elige las unidades. Doble toque en un lugar vacío: agrega un punto. Mantenga 2 segundos y mueva el dedo: cambia el lugar.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -453,32 +457,47 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     else { p.x = Math.round(Math.max(8, Math.min(W - 8, p.x + dx))); p.y = Math.round(Math.max(8, Math.min(H - 8, p.y + dy))); }
     guardar(); dibujar();
   }
-  function cerrar() { abierto = null; picker.hidden = true; dibujar(); }
+  function cerrar() { abierto = null; moviendoPunto = null; picker.hidden = true; dibujar(); }
 
-  function abrir(p) {
+  let moviendoPunto = null;                     // punto que se está moviendo con flechas
+  function abrir(p) {                           // menú del punto: unidades, mover, características y eliminar
     abierto = p.id; picker.textContent = "";
-    const lbl = document.createElement("small"); lbl.textContent = ZONAS[p.z] || "Punto"; picker.append(lbl);
-    if (editando) {
-      const b = document.createElement("button"); b.type = "button"; b.className = "borrar"; b.textContent = "Eliminar punto";
-      b.onclick = ev => { ev.stopPropagation(); pts = pts.filter(q => q.id !== p.id); guardar(); cerrar(); };
+    picker.append(el("small", null, (ZONAS[p.z] || "Punto") + (p.nota ? " · " + p.nota : "")));
+    for (let u = 0; u <= 4; u++) {
+      const b = el("button", { type: "button", class: "opc" + (u === 0 ? " cero" : "") + (p.v === u ? " elegido" : ""), "aria-label": u + " unidades" }, String(u));
+      b.addEventListener("click", ev => { ev.stopPropagation(); p.v = u; guardar(); cerrar(); });
+      picker.append(b);
+    }
+    const mov = el("button", { type: "button", class: "accion" + (moviendoPunto === p.id ? " on" : ""), "aria-pressed": moviendoPunto === p.id }, moviendoPunto === p.id ? "Listo de mover" : "Mover");
+    mov.addEventListener("click", ev => { ev.stopPropagation(); moviendoPunto = moviendoPunto === p.id ? null : p.id; abrir(p); });
+    const car = el("button", { type: "button", class: "accion" }, "Características");
+    car.addEventListener("click", ev => { ev.stopPropagation(); mostrarCar(p); });
+    const del = el("button", { type: "button", class: "accion peligro" }, "Eliminar");
+    let paso = 0;
+    del.addEventListener("click", ev => {
+      ev.stopPropagation();
+      if (paso === 0) { paso = 1; del.textContent = "¿Eliminar? toque otra vez"; return; }
+      pts = pts.filter(q => q.id !== p.id); guardar(); cerrar();
+    });
+    picker.append(mov, car, del);
+    if (moviendoPunto === p.id) {
       for (const [dx, dy, t] of [[-6, 0, "←"], [0, -6, "↑"], [0, 6, "↓"], [6, 0, "→"]]) {
-        const bt = document.createElement("button"); bt.type = "button"; bt.className = "opc"; bt.textContent = t; bt.setAttribute("aria-label", "Mover punto");
-        bt.onclick = ev => { ev.stopPropagation(); mover(p, dx, dy); }; picker.insertBefore(bt, b);
-      }
-    } else {
-      for (let u = 0; u <= 4; u++) {
-        const b = document.createElement("button"); b.type = "button";
-        b.className = "opc" + (u === 0 ? " cero" : "") + (p.v === u ? " elegido" : ""); b.textContent = u;
-        b.setAttribute("aria-label", u + " unidades");
-        b.onclick = ev => { ev.stopPropagation(); p.v = u; guardar(); cerrar(); };
-        picker.append(b);
+        const bt = el("button", { type: "button", class: "opc", "aria-label": "Mover punto" }, t);
+        bt.addEventListener("click", ev => { ev.stopPropagation(); mover(p, dx, dy); });
+        picker.append(bt);
       }
     }
-    picker.hidden = false;
-    dibujar();
-    const f = picker.querySelector(".elegido, button"); if (f) f.focus({ preventScroll: true });
+    picker.hidden = false; dibujar();
   }
-
+  function mostrarCar(p) {                      // características: nombre o nota del punto
+    picker.textContent = "";
+    const inp = el("input", { type: "text", value: p.nota || "", maxlength: 80, placeholder: "Nombre o nota (ej.: arruga frontal, 2 U)", "aria-label": "Características del punto" });
+    const ok = el("button", { type: "button", class: "accion prim" }, "Guardar");
+    ok.addEventListener("click", ev => { ev.stopPropagation(); p.nota = inp.value.trim(); guardar(); abrir(p); });
+    const no = el("button", { type: "button", class: "accion" }, "Volver");
+    no.addEventListener("click", ev => { ev.stopPropagation(); abrir(p); });
+    picker.append(inp, ok, no); picker.hidden = false;
+  }
   function aSvg(ev) {
     const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
     const m = svg.getScreenCTM(); if (!m) return { x: 0, y: 0 };
