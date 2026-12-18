@@ -197,7 +197,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
 <div class="wrap" id="app">
   <header>
     <div>
-      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v16 · 17-12</small></h1>
+      <h1>Mapa de unidades Botox <small style="font-size:0.7rem;font-weight:600;color:var(--muted)">v17 · 18-12</small></h1>
       <p class="hint">Toque corto en un punto: elige las unidades. Doble toque en un lugar vacío: agrega un punto. Mantenga 2 segundos y mueva el dedo: cambia el lugar.</p>
     </div>
     <div class="leyenda" aria-hidden="true">
@@ -264,7 +264,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     <input id="zoom" type="range" min="0.5" max="4" step="0.02" value="1">
     <span>Arrastre la foto con un dedo; agrande o achique con dos dedos.</span>
   </div>
-  <p class="nota" id="nota-editar" hidden>Modo mover: mantenga un punto 2 segundos y muévalo con el dedo. Toque un lugar vacío para agregar un punto; toque un punto para eliminarlo. <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
+  <p class="nota" id="nota-editar" hidden>Modo mover: mantenga un punto 2 segundos y muévalo con el dedo. Toque un lugar vacío para agregar un punto. Toque un punto para ver su menú (unidades, mover, características, eliminar). <span id="restaurar-caja"><button id="restaurar" type="button">Volver al mapa original</button></span></p>
 
   <div class="cuerpo">
     <div class="mapa-col">
@@ -416,6 +416,15 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify({ pts: pts.map(({ fx, fy, ...r }) => r) })); } catch (e) {} };
 
   const $ = id => document.getElementById(id);
+  function el(tag, attrs, ...hijos) {           // crea elementos de forma segura (el texto siempre como texto)
+    const n = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") n.className = v; else if (k === "value") n.value = v; else n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const h of hijos) if (h != null && h !== false) n.append(h.nodeType ? h : String(h));
+    return n;
+  }
   const svg = $("mapa"), capa = $("puntos"), picker = $("picker"), lienzo = $("lienzo");
   const NS = "http://www.w3.org/2000/svg";
 
@@ -639,6 +648,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
       img.hidden = false; $("esquema").style.display = "none";
       $("quitar-foto").hidden = false; $("auto").hidden = false;
       ajuste.x = 0; ajuste.y = 0; ajuste.s = 1; $("zoom").value = 1; aplicarAjuste();
+      zoomEst = { z: 1, x: 0, y: 0 }; aplicarZoom();
       if (sinAuto) dibujar(); else autoUbicar();
     };
     img.onerror = () => { alertaFoto("No se pudo mostrar esa imagen. Pruebe con otra foto (JPG o PNG)."); };
@@ -721,37 +731,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   }
   $("ajustar").addEventListener("click", () => modoAjustar(!ajustando));
   $("zoom").addEventListener("input", ev => { ajuste.s = +ev.target.value; aplicarAjuste(); });
-  const dedos = new Map(); let pinza = null;
-  const unDedo = () => { const [a] = [...dedos.values()]; mov = { x0: a.x, y0: a.y, ax: ajuste.x, ay: ajuste.y }; };
-  lienzo.addEventListener("pointerdown", ev => {
-    if (!ajustando) return;
-    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    try { lienzo.setPointerCapture(ev.pointerId); } catch (e) {}
-    ev.preventDefault();
-    if (dedos.size === 1) { unDedo(); pinza = null; }
-    else if (dedos.size === 2) { const [a, b] = [...dedos.values()]; pinza = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: ajuste.s }; mov = null; }
-  });
-  lienzo.addEventListener("pointermove", ev => {
-    if (!dedos.has(ev.pointerId)) return;
-    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    if (pinza && dedos.size >= 2) {
-      const [a, b] = [...dedos.values()];
-      ajuste.s = Math.max(0.5, Math.min(4, pinza.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pinza.d0));
-      $("zoom").value = ajuste.s; aplicarAjuste(); return;
-    }
-    if (!mov) return;
-    const r = lienzo.getBoundingClientRect();
-    ajuste.x = mov.ax + (ev.clientX - mov.x0) / r.width * 100;
-    ajuste.y = mov.ay + (ev.clientY - mov.y0) / r.height * 100;
-    aplicarAjuste();
-  });
-  const soltar = ev => {
-    dedos.delete(ev.pointerId);
-    if (dedos.size < 2) pinza = null;
-    if (dedos.size === 0) mov = null; else if (dedos.size === 1) unDedo();
-  };
-  lienzo.addEventListener("pointerup", soltar);
-  lienzo.addEventListener("pointercancel", soltar);
+  // [18-12] se quitó el arrastre de «Ajustar foto» (ya no se usa: la foto no se mueve, los puntos se adaptan a ella)
   // Ubicar los puntos solos: detecta 478 puntos de la cara (MediaPipe, en el propio celular; la foto no sale del equipo)
   // y deforma el mapa de referencia con "mínimos cuadrados móviles" sobre 18 puntos de control (cejas, ojos, nariz, boca, mentón, contorno).
   const CTRL = [[10,360,52],[70,180,246],[107,320,226],[336,400,226],[300,540,246],[33,190,312],[133,292,312],[362,428,312],[263,530,312],
@@ -886,6 +866,7 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
     if (urlFoto) URL.revokeObjectURL(urlFoto); urlFoto = null;
     img.removeAttribute("src"); img.hidden = true;
     $("mini-pre").hidden = true; $("mini-pre").removeAttribute("src"); $("vacia-pre").hidden = false; $("analizar").hidden = true; $("analisis").hidden = true;
+    $("zm-mas").hidden = true; $("zm-menos").hidden = true; $("zm-todo").hidden = true; zoomEst = { z: 1, x: 0, y: 0 }; aplicarZoom();
     for (const p of pts) { delete p.fx; delete p.fy; }
     dibujar();
     $("esquema").style.display = ""; $("quitar-foto").hidden = true; $("ajustar").hidden = true; $("auto").hidden = true;
@@ -1063,7 +1044,6 @@ button.activo { background: var(--accent); color: var(--panel); border-color: va
   $("visor-foto").addEventListener("click", ev => { if (ev.target === $("visor-foto")) $("visor-foto").hidden = true; });
   fichaNueva();
 
-  window.addEventListener("resize", () => { if (!picker.hidden) cerrar(); });
   dibujar();
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
